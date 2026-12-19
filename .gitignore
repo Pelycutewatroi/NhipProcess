@@ -8,3 +8,4 @@ local.properties
 *.dex
 *.pem
 *.properties.local
+__pycache__/

@@ -24,11 +24,12 @@ jobs:
         run: |
           gradle :app:dependencies --configuration releaseRuntimeClasspath > deps.txt
           if grep -E 'FAILED|SNAPSHOT' deps.txt; then exit 1; fi
-          gradle :app:testDebugUnitTest :app:assembleDebug :probe:assembleDebug :app:assembleRelease :app:lintDebug --continue --stacktrace
+          gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :probe:assembleDebug :app:assembleRelease :app:lintDebug --continue --stacktrace
       - name: Verify archives
         run: |
           mkdir dist
           cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release-unsigned.apk probe/build/outputs/apk/debug/probe-debug.apk dist/
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk dist/
           cd dist
           echo "$GITHUB_SHA" > HEAD
           for apk in *.apk; do
@@ -51,3 +52,35 @@ jobs:
           name: apk
           path: dist
           if-no-files-found: error
+  device:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 34
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: dist
+      - name: Prepare clean API 35 virtual device
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          curl --fail --location --retry 3 -o manager.apk https://github.com/RikkaApps/Shizuku/releases/download/v13.6.0/shizuku-v13.6.0.r1086.2650830c-release.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs manager.apk | grep 'SHA-256 digest: 268b5590e868fb08bae7e0ac413564cd1ff88f5ccff74af9dbd0dc918e30db30'
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          disable-animations: true
+          script: bash scripts/device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api35
+          path: evidence/

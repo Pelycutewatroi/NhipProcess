@@ -75,7 +75,7 @@ class Worker(private val context:Context) : IWorker.Stub() {
                     return ResultLine("","Binder").pack()
                 }
             }
-            if (verb=="ps" && native.isNotEmpty() && SystemClock.elapsedRealtime()-lastNative<15000)
+            if (verb=="ps" && value!="fresh" && native.isNotEmpty() && SystemClock.elapsedRealtime()-lastNative<15000)
                 return ResultLine(native).pack()
             shells++
             val r=Runner.execute(words)

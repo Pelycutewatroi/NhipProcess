@@ -29,7 +29,7 @@ fun Context.copyText(value:String) {
     getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("package",value))
     Toast.makeText(this,value,Toast.LENGTH_SHORT).show()
 }
-class Rows(val main:Main,val scope:CoroutineScope):ListAdapter<Row,Rows.Holder>(object:DiffUtil.ItemCallback<Row>() {
+class Rows(val main:Main,val scope:CoroutineScope):androidx.recyclerview.widget.ListAdapter<Row,Rows.Holder>(object:DiffUtil.ItemCallback<Row>() {
     override fun areItemsTheSame(a:Row,b:Row)=a.app.pkg==b.app.pkg
     override fun areContentsTheSame(a:Row,b:Row)=a==b
     override fun getChangePayload(a:Row,b:Row):Any?=if(a.app==b.app) 1 else null

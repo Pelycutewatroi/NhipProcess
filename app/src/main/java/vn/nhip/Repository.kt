@@ -46,7 +46,7 @@ class Packages(private val c:Context) {
         val installer=Intent(Intent.ACTION_INSTALL_PACKAGE).setDataAndType(android.net.Uri.parse("content://local/sample"),
             "application/vnd.android.package-archive")
         val install=pm.queryIntentActivities(installer,0).map { it.activityInfo.packageName }
-        return (targets+admins+install+listOfNotNull(ime,telecom?.defaultDialerPackage,pm.permissionControllerPackageName)).toSet()
+        return (targets+admins+install+listOfNotNull(ime,telecom?.defaultDialerPackage,pm.resolveActivity(Intent("android.intent.action.MANAGE_PERMISSIONS"),PackageManager.MATCH_SYSTEM_ONLY)?.activityInfo?.packageName)).toSet()
     }
     private fun describe(pi:PackageInfo, protected:Set<String>, shared:Boolean, identity:String=""):App {
         val info=pi.applicationInfo!!
@@ -108,7 +108,7 @@ class Processes(val remote:Remote) {
         reliable=rows!=null && rows.isNotEmpty() && binder.err.contains("FGS=true")
         diagnostics=binder?.err?:"ps • FGS ?"
         if (rows!=null && !details) return rows
-        val ps=runCatching { remote.run("ps").checked().lines().mapNotNull { line ->
+        val ps=runCatching { remote.run("ps",SELF,if(details)"ui" else "fresh").checked().lines().mapNotNull { line ->
             val f=line.trim().split(Regex("\\s+"),limit=4)
             if(f.size<4) null else f[0].toIntOrNull()?.let { pid ->
                 Proc(pid,f[1].toInt(),f[3],emptyList(),0,f[2].toLongOrNull()?:-1)
