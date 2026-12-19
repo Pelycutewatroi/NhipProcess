@@ -83,12 +83,14 @@ class Remote(private val c:Context,private val event:()->Unit):Backend {
     @Volatile private var service:IWorker?=null
     @Volatile private var generation=0L
     private var watched=emptyList<Int>()
+    private var retryObserver=0L
     private val args=Shizuku.UserServiceArgs(ComponentName(c,Worker::class.java))
         .daemon(false).processNameSuffix("bridge").version(1).tag("nhip")
     private val pool=ThreadPoolExecutor(1,1,10,TimeUnit.SECONDS,ArrayBlockingQueue(2))
     @Volatile private var latch=CountDownLatch(1)
     private val connection=object:ServiceConnection {
         override fun onServiceConnected(n:ComponentName,b:IBinder) {
+            retryObserver=0L
             service=IWorker.Stub.asInterface(b)
             latch.countDown()
         }
@@ -161,6 +163,8 @@ class Remote(private val c:Context,private val event:()->Unit):Backend {
     }
     fun watch(ids:List<Int>) {
         if (useRish || service==null || (watched==ids && (observer || ids.isEmpty()))) return
+        if (ids==watched && SystemClock.elapsedRealtime()<retryObserver) return
+        retryObserver=SystemClock.elapsedRealtime()+60000
         if (ids.isNotEmpty() && Shizuku.checkRemotePermission("android.permission.PACKAGE_USAGE_STATS")!=0) return
         observer=runCatching { bounded { service!!.observe(ids.toIntArray(),callback) } }.getOrDefault(false)
         watched=ids

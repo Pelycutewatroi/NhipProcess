@@ -59,6 +59,7 @@ class Packages(private val c:Context) {
         return App(name,pm.getApplicationLabel(info).toString().take(100),info.uid,origin,blocked,
             info.enabled,info.flags and ApplicationInfo.FLAG_STOPPED!=0,pi.lastUpdateTime,identity)
     }
+    fun release() { cache=emptyList(); dirty=true }
     fun all():List<App> {
         if (dirty || cache.isEmpty()) {
             dirty=false

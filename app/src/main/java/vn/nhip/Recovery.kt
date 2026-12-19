@@ -128,6 +128,32 @@ class Recovery(val packages:Packages,val processes:Processes,val db:Journal) {
             throw e
         } finally { packages.dirty=true }
     }
+    // On reconnect or process restart reconcile interrupted writes without replaying them.
+    fun reconcile() {
+        for (r in db.records()) {
+            val a=runCatching { packages.fresh(r.pkg) }.getOrNull()
+            if (a==null || a.identity!=r.identity || a.blocked) {
+                if (r.rule.mode.isNotEmpty()) {
+                    r.rule=Rule()
+                    db.log(r,"CONFLICT","Identity / protection changed • auto off")
+                }
+                continue
+            }
+            if (r.data.optString("result")!="PENDING") continue
+            val fields=r.changes.keys().asSequence().toList()
+            val unresolved=mutableListOf<String>()
+            for (field in fields) {
+                val actual=runCatching { read(r.pkg,field) }.getOrNull()
+                when(actual) {
+                    r.before(field) -> r.changes.remove(field)
+                    r.after(field) -> r.changes.getJSONObject(field).put("verified",true)
+                    else -> unresolved.add(field)
+                }
+            }
+            if (r.data.optString("action") in listOf("STRICT","BACKGROUND","RESTORE","DISABLE")) r.rule=Rule()
+            db.log(r,"RECOVERY","Interrupted • verify ${unresolved.joinToString()}")
+        }
+    }
     fun tick(records:List<Record>, list:List<Proc>):String {
         if (paused || !processes.reliable) return ""
         val now=System.currentTimeMillis()

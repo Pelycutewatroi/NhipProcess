@@ -34,6 +34,7 @@ class Nhip:Application() {
     @Volatile var warning=""
     private var lastSet=emptySet<Int>()
     private var stable=0
+    private var connected=false
     override fun onCreate() {
         super.onCreate()
         Shizuku.addBinderReceivedListenerSticky { denied=false; wake() }
@@ -72,6 +73,8 @@ class Nhip:Application() {
             runCatching { startForegroundService(Intent(this,Monitor::class.java)) }.onFailure { warning=it.toString() }
         } else if (!needed && monitoring) stopService(Intent(this,Monitor::class.java))
         if (!visible && (!monitoring || !needed)) {
+            connected=false
+            packages.release()
             remote.close()
             screen.value=Screen()
             return 0
@@ -86,6 +89,16 @@ class Nhip:Application() {
             } else emptyList()
         }.getOrElse { error=it.message?:it.javaClass.simpleName; emptyList() }
         val trusted=remote.link==Link.READY && error.isEmpty() && processes.reliable && !remote.useRish
+        if(trusted && (!connected || packages.dirty) && records.isNotEmpty()) {
+            recovery.reconcile()
+            if (!visible) packages.dirty=false
+            connected=true
+            if (records.any { it.data.optString("result")=="PENDING" || it.rule.mode.isNotEmpty() && db.get(it.pkg)?.rule?.mode!=it.rule.mode }) {
+                wake()
+                return 1
+            }
+        }
+        connected=trusted
         if(needed && monitoring && trusted) {
             val alert=recovery.tick(auto,items)
             if (alert.isNotEmpty()) warning=alert

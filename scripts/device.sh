@@ -3,7 +3,8 @@ set -euo pipefail
 # For a disposable CI emulator only.
 test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
 mkdir -p evidence
-trap 'adb logcat -d -t 1200 > evidence/logcat.txt' EXIT
+trap 'adb logcat -d -s NhipTest:I NhipLoad:I AndroidRuntime:E Shizuku:D ActivityManager:W > evidence/logcat.txt' EXIT
+adb shell getprop ro.build.version.sdk > evidence/sdk.txt
 adb install manager.apk
 adb install dist/app-debug.apk
 adb install dist/app-debug-androidTest.apk
@@ -15,7 +16,7 @@ BASE=$(adb shell pm path moe.shizuku.privileged.api | head -1 | tr -d '\r' | cut
 adb shell "${BASE%/*}/lib/x86_64/libshizuku.so"
 sleep 5
 adb shell ps -A -o PID,UID,RSS,NAME | grep shizuku | tee evidence/baseline.txt
-adb shell am instrument -w -r vn.nhip.test/androidx.test.runner.AndroidJUnitRunner | tee evidence/instrumentation.txt
+adb shell am instrument -w -r -e class vn.nhip.DeviceTest vn.nhip.test/androidx.test.runner.AndroidJUnitRunner | tee evidence/instrumentation.txt
 grep -q 'OK (' evidence/instrumentation.txt
 adb shell am start -W -n vn.nhip/.Main
 sleep 10
@@ -27,3 +28,6 @@ python3 scripts/measure.py B 12 | tee evidence/B.json
 adb shell input keyevent KEYCODE_HOME
 sleep 5
 python3 scripts/measure.py C 12 | tee evidence/C.json
+adb logcat -d -s NhipTest:I > evidence/functional.txt
+bash scripts/fixtures.sh
+python3 scripts/scenarios.py

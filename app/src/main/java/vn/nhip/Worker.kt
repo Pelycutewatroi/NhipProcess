@@ -68,6 +68,18 @@ class Worker(private val context:Context) : IWorker.Stub() {
         try {
             if (verb=="snapshot") return snapshot(value=="ui").pack()
             val words=command(verb,pkg,user,value)
+            if (verb=="enabled") {
+                val pair=runCatching {
+                    val pm=Class.forName("android.app.AppGlobals").getMethod("getPackageManager").invoke(null)
+                    val method=Class.forName("android.content.pm.IPackageManager").getMethod(
+                        "setApplicationEnabledSetting",String::class.java,Integer.TYPE,Integer.TYPE,Integer.TYPE,String::class.java)
+                    method to pm
+                }.getOrNull()
+                if (pair!=null) {
+                    pair.first.invoke(pair.second,pkg,enableModes.indexOf(value),0,user,"com.android.shell")
+                    return ResultLine("","Binder").pack()
+                }
+            }
             if (verb=="stop") {
                 val method=runCatching { amClass.getMethod("forceStopPackage",String::class.java,Int::class.javaPrimitiveType) }.getOrNull()
                 if (method!=null) {

@@ -86,7 +86,7 @@ class Main:AppCompatActivity() {
         content=column()
         root.addView(content,LinearLayout.LayoutParams(-1,0,1f))
         val nav=BottomNavigationView(this).apply {
-            labelVisibilityMode=1
+            labelVisibilityMode=com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_LABELED
             val icons=listOf(android.R.drawable.ic_menu_sort_by_size,android.R.drawable.ic_lock_lock,
                 android.R.drawable.ic_menu_recent_history,android.R.drawable.ic_menu_preferences)
             listOf(t("Tiến trình","Processes"),t("Quy tắc","Rules"),t("Lịch sử","History"),t("Cài đặt","Settings"))
@@ -102,7 +102,11 @@ class Main:AppCompatActivity() {
         super.onStart()
         app.visible=true;app.packages.dirty=true;app.wake()
     }
-    override fun onStop() { app.visible=false;app.wake();super.onStop() }
+    override fun onStop() {
+        renderJob?.cancel()
+        adapter.submitList(emptyList())
+        adapter.icons.evictAll()
+        app.visible=false;app.wake();super.onStop() }
     override fun onTrimMemory(level:Int) { super.onTrimMemory(level);adapter.icons.evictAll() }
     private fun permission() {
         when(app.remote.link) {
@@ -284,14 +288,34 @@ class Main:AppCompatActivity() {
                 val m=minutes?.text?.toString()?.toIntOrNull()?:10
                 val cancel=action==Action.RESTORE || action==Action.UNLOCK
                 if(cancel) app.recovery.cancelling.addAll(names)
-                work {
+                if (multi) {
+                    multi=false
+                    adapter.selected.clear()
+                    updateBatch()
+                    adapter.notifyItemRangeChanged(0,adapter.itemCount,1)
+                }
+                app.scope.launch {
+                    val errors=app.mutex.withLock {
                     val failures=mutableListOf<String>()
                     try {
                         for(name in names) {
+                            if (!app.visible && action!=Action.RESTORE) {
+                                failures.add(t("Đã dừng khi đóng giao diện","Stopped when UI closed"))
+                                break
+                            }
                             runCatching { app.recovery.act(name,action,g,cool,m) }.onFailure { failures.add("$name • ${it.message}") }
                         }
                     } finally { if(cancel)app.recovery.cancelling.removeAll(names.toSet()) }
-                    check(failures.isEmpty()) { failures.joinToString("\n") }
+                    failures
+                    }
+                    app.wake()
+                    withContext(Dispatchers.Main) {
+                        if(!isDestroyed && !isFinishing && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                            if(errors.isEmpty()) message("✓") else MaterialAlertDialogBuilder(this@Main)
+                                .setTitle(t("Không hoàn tất","Incomplete")).setMessage(errors.joinToString("\n"))
+                                .setPositiveButton("OK",null).show()
+                        }
+                    }
                 }
             }.show()
     }
