@@ -95,6 +95,8 @@ class Main:AppCompatActivity() {
         }
         root.addView(nav)
         setContentView(root)
+        val light=resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK != android.content.res.Configuration.UI_MODE_NIGHT_YES
+        WindowCompat.getInsetsController(window,root).isAppearanceLightStatusBars=light
         page(0)
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { app.screen.collect { render(it) } } }
     }
@@ -195,13 +197,14 @@ class Main:AppCompatActivity() {
         renderJob?.cancel()
         renderJob=lifecycleScope.launch {
             val rows=withContext(Dispatchers.Default) {
-                val filtered=s.rows.filter { (!locked || it.lock.isNotEmpty()) && it.filter(f) && it.matches(q) }
+                val filtered=s.rows.filter { (!locked || it.lock.isNotEmpty()) && it.filter(f) && it.matches(q) &&
+                    (it.app.origin!=Origin.OTHER || f==9 || q.isNotEmpty() || it.lock.isNotEmpty()) }
                 val sorted=when(mode) {
                     1 -> filtered.sortedByDescending { it.rss?:-1 }
                     2 -> filtered.sortedByDescending { it.cpu?:-1.0 }
                     3 -> filtered.sortedByDescending { it.processes.size }
                     4 -> filtered.sortedBy { it.processes.minOfOrNull { p->p.importance }?:Int.MAX_VALUE }
-                    else -> filtered.sortedBy { it.app.label.lowercase(Locale.ROOT) }
+                    else -> filtered.sortedWith(compareBy<Row> { it.app.origin!=Origin.USER }.thenBy { it.app.label.lowercase(Locale.ROOT) })
                 }
                 if(mode in 1..2 && saved.isNotEmpty()) sorted.sortedBy { saved[it.app.pkg]?:Int.MAX_VALUE } else sorted
             }

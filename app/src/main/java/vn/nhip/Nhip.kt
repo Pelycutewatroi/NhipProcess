@@ -35,6 +35,7 @@ class Nhip:Application() {
     private var lastSet=emptySet<Int>()
     private var stable=0
     private var connected=false
+    private val monitorIntent by lazy { Intent(this,Monitor::class.java) }
     override fun onCreate() {
         super.onCreate()
         Shizuku.addBinderReceivedListenerSticky { denied=false; wake() }
@@ -70,8 +71,8 @@ class Nhip:Application() {
         val auto=records.filter { it.rule.mode.isNotEmpty() }
         val needed=auto.isNotEmpty() && !recovery.paused && !remote.useRish
         if (needed && visible && !monitoring) {
-            runCatching { startForegroundService(Intent(this,Monitor::class.java)) }.onFailure { warning=it.toString() }
-        } else if (!needed && monitoring) stopService(Intent(this,Monitor::class.java))
+            runCatching { startForegroundService(monitorIntent) }.onFailure { warning=it.toString() }
+        } else if (!needed && monitoring) stopService(monitorIntent)
         if (!visible && (!monitoring || !needed)) {
             connected=false
             packages.release()
@@ -81,7 +82,7 @@ class Nhip:Application() {
         }
         var error=""
         val items=runCatching {
-            remote.connect()
+            remote.connect(!visible && monitoring && needed)
             if (remote.link==Link.READY) {
                 val ids=if (needed && !prefs.getBoolean("poll",false)) auto.map { it.data.getInt("uid") }.sorted() else emptyList()
                 remote.watch(ids)

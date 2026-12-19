@@ -43,7 +43,13 @@ class Rows(val main:Main,val scope:CoroutineScope):androidx.recyclerview.widget.
         val pkg=main.label(12).apply { alpha=.68f }
         val stats=main.label(12)
         val icon=ImageView(main)
-        val act=main.button("") {}
+        val act=main.label(13,true).apply {
+            gravity=Gravity.CENTER
+            minHeight=main.dp(48)
+            minWidth=main.dp(48)
+            setTextColor(android.graphics.Color.rgb(0,140,125))
+            setBackgroundResource(android.R.drawable.list_selector_background)
+        }
         var job:Job?=null
         init {
             line.setPadding(main.dp(12),main.dp(8),main.dp(8),main.dp(8))
@@ -52,19 +58,24 @@ class Rows(val main:Main,val scope:CoroutineScope):androidx.recyclerview.widget.
                 setPadding(main.dp(10),0,main.dp(4),0)
                 addView(title);addView(pkg);addView(stats)
             })
-            act.apply { minWidth=0; minimumWidth=0; setPadding(main.dp(10),0,main.dp(10),0); textSize=12f }
+            act.apply { setPadding(main.dp(10),0,main.dp(10),0); textSize=12f }
             line.addView(act)
         }
         fun bind(row:Row,partial:Boolean) {
             val a=row.app
             if(!partial) {
                 job?.cancel()
+                title.maxLines=1
+                title.ellipsize=android.text.TextUtils.TruncateAt.END
+                pkg.maxLines=1
+                pkg.ellipsize=android.text.TextUtils.TruncateAt.MIDDLE
                 title.text=a.label
                 pkg.text=if (a.pkg.startsWith("#")) "PID ${row.processes.first().pid} • UID ${a.uid}" else a.pkg
                 val key="${a.pkg}:${a.stamp}"
                 val cached=icons.get(key)
                 icon.setImageDrawable(cached?.newDrawable(main.resources)?:ContextCompat.getDrawable(main,R.drawable.nhip))
                 if(cached==null && a.origin!=Origin.OTHER) job=scope.launch {
+                    delay(90)
                     val drawable=withContext(loader) { runCatching { main.packageManager.getApplicationIcon(a.pkg) }.getOrNull() }
                     drawable?.constantState?.let { icons.put(key,it) }
                     if(drawable!=null) icon.setImageDrawable(drawable)

@@ -82,6 +82,8 @@ class Remote(private val c:Context,private val event:()->Unit):Backend {
     @Volatile var capabilities=""
     @Volatile private var service:IWorker?=null
     @Volatile private var generation=0L
+    @Volatile private var direct:Direct?=null
+    private var triedDirect=false
     private var watched=emptyList<Int>()
     private var retryObserver=0L
     private val args=Shizuku.UserServiceArgs(ComponentName(c,Worker::class.java))
@@ -110,6 +112,8 @@ class Remote(private val c:Context,private val event:()->Unit):Backend {
         }
     }
     fun invalidate() {
+        direct=null
+        triedDirect=false
         generation++
         service=null
         observer=false
@@ -118,13 +122,27 @@ class Remote(private val c:Context,private val event:()->Unit):Backend {
         Runner.cancel()
         latch.countDown()
     }
+    private fun releaseDirect() {
+        val d=direct?:return
+        runCatching { bounded { d.clear() } }
+        direct=null
+        watched=emptyList()
+        observer=false
+    }
+    fun directList():List<Proc>? {
+        val d=direct?:return null
+        return try { bounded { d.processes() } }
+        catch(e:Exception) { releaseDirect(); throw e }
+    }
     fun close() {
+        releaseDirect()
+        triedDirect=false
         if (service!=null) runCatching { bounded { Shizuku.unbindUserService(args,connection,true) } }
         service=null
         observer=false
         watched=emptyList()
     }
-    fun connect() {
+    fun connect(background:Boolean) {
         val installed=runCatching { c.packageManager.getPackageInfo(MANAGER,0) }.isSuccess
         val live=Shizuku.pingBinder()
         api=if (live) Shizuku.getVersion() else 0
@@ -134,6 +152,11 @@ class Remote(private val c:Context,private val event:()->Unit):Backend {
         link=vn.nhip.connection(installed,live,api,grant,uid,lost)
         if (link!=Link.READY) { close(); return }
         lost=false
+        if(!background || useRish) {
+            releaseDirect()
+            triedDirect=false
+        }
+        if (direct!=null) return
         if (useRish) {
             if (service!=null) close()
             bounded { rish.verify() }
@@ -150,11 +173,29 @@ class Remote(private val c:Context,private val event:()->Unit):Backend {
             }
             link=Link.READY
         }
+        if (background && !useRish && !triedDirect && Build.VERSION.SDK_INT==35) {
+            triedDirect=true
+            val trial=runCatching { bounded {
+                val d=Direct(checkNotNull(service).call("spec",SELF,currentUser,""),event)
+                val rows=d.processes()
+                check(rows.size>1 && rows.any { it.uid==android.os.Process.myUid() && it.fgs })
+                d
+            } }.getOrNull()
+            if (trial!=null) {
+                bounded { Shizuku.unbindUserService(args,connection,true) }
+                service=null
+                watched=emptyList()
+                observer=false
+                direct=trial
+            }
+        }
     }
     override fun run(verb:String,pkg:String,arg:String):ResultLine {
         check(Shizuku.pingBinder() && uid==2000 && c.checkSelfPermission("moe.shizuku.manager.permission.API_V23")==PackageManager.PERMISSION_GRANTED)
         return bounded {
-            if (useRish) rish.run(verb,pkg,arg)
+            val d=direct
+            if(d!=null && verb=="stop") { d.stop(pkg);ResultLine("","Direct") }
+            else if (useRish) rish.run(verb,pkg,arg)
             else {
                 val b=checkNotNull(service).call(verb,pkg,currentUser,arg)
                 ResultLine(b.getString("o")!!,b.getString("e")!!,b.getInt("c"))
@@ -162,6 +203,15 @@ class Remote(private val c:Context,private val event:()->Unit):Backend {
         }
     }
     fun watch(ids:List<Int>) {
+        val d=direct
+        if(d!=null) {
+            if (ids==watched && (observer || ids.isEmpty() || SystemClock.elapsedRealtime()<retryObserver)) return
+            if(ids.isNotEmpty() && Shizuku.checkRemotePermission("android.permission.PACKAGE_USAGE_STATS")!=PackageManager.PERMISSION_GRANTED) return
+            observer=runCatching { bounded { d.observe(ids) } }.getOrDefault(false)
+            retryObserver=SystemClock.elapsedRealtime()+60000
+            watched=ids
+            return
+        }
         if (useRish || service==null || (watched==ids && (observer || ids.isEmpty()))) return
         if (ids==watched && SystemClock.elapsedRealtime()<retryObserver) return
         retryObserver=SystemClock.elapsedRealtime()+60000

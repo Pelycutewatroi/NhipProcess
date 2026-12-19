@@ -25,6 +25,7 @@ class LoadTest {
     private fun hold(tag:String) {
         shell("input keyevent KEYCODE_HOME")
         waitFor { !app.visible }
+        Thread.sleep(1400)
         android.util.Log.i("NhipLoad","READY $tag • ${app.status()} • ${app.processes.diagnostics}")
         waitFor(180) { java.io.File(app.filesDir,"nhip-$tag").exists() }
     }
@@ -43,6 +44,7 @@ class LoadTest {
         for(i in names.indices) {
             runAction(names[i],Action.STRICT)
             if (i+1 in listOf(1,10,30)) {
+                Thread.sleep(300)
                 app.wake()
                 waitFor { app.screen.value.watching && app.db.records().size==i+1 }
                 hold("D${i+1}")

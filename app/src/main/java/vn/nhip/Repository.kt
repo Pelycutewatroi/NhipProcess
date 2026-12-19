@@ -100,6 +100,11 @@ class Processes(val remote:Remote) {
     var diagnostics=""
     fun read(details:Boolean):List<Proc> {
         reliable=false
+        if(!details) remote.directList()?.let {
+            reliable=true
+            diagnostics="Direct Binder • FGS=true"
+            return it
+        }
         val binder=if (remote.useRish) null else runCatching { remote.run("snapshot",SELF,if(details)"ui" else "") }.getOrNull()
         val rows=binder?.checked()?.lineSequence()?.filter { it.isNotBlank() }?.map { line ->
             val f=line.split('|',limit=8)

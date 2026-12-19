@@ -60,12 +60,32 @@ class Worker(private val context:Context) : IWorker.Stub() {
         check(sb.length<180000)
         return ResultLine(sb.toString(),"Binder • shell=$shells • FGS=${fg!=null}")
     }
+    private fun spec():Bundle {
+        check(Build.VERSION.SDK_INT==35)
+        val result=Bundle()
+        val stub=Class.forName("android.app.IActivityManager\$Stub")
+        fun id(type:Class<*>,name:String)=type.getDeclaredField("TRANSACTION_$name").apply { isAccessible=true }.getInt(null)
+        fun resolve(name:String,vararg args:Class<*>) {
+            amClass.getMethod(name,*args)
+            result.putInt(name,id(stub,name))
+        }
+        resolve("getRunningAppProcesses")
+        resolve("getServices",Integer.TYPE,Integer.TYPE)
+        resolve("forceStopPackage",String::class.java,Integer.TYPE)
+        val observerType=Class.forName("android.app.IUidObserver")
+        resolve("registerUidObserverForUids",observerType,Integer.TYPE,Integer.TYPE,String::class.java,IntArray::class.java)
+        resolve("unregisterUidObserver",observerType)
+        val obs=Class.forName("android.app.IUidObserver\$Stub")
+        result.putIntArray("events",listOf("onUidStateChanged","onUidGone","onUidActive","onUidIdle").map { id(obs,it) }.toIntArray())
+        return result
+    }
     @Synchronized override fun call(verb:String,pkg:String,user:Int,value:String):Bundle {
         verify()
         require(user==this.user)
         validate(pkg,user)
         val token=Binder.clearCallingIdentity()
         try {
+            if (verb=="spec") return spec()
             if (verb=="snapshot") return snapshot(value=="ui").pack()
             val words=command(verb,pkg,user,value)
             if (verb=="enabled") {
