@@ -39,7 +39,7 @@ class Nhip:Application() {
         super.onCreate()
         Shizuku.addBinderReceivedListenerSticky { denied=false; wake() }
         Shizuku.addBinderDeadListener { remote.invalidate(); wake() }
-        Shizuku.addRequestPermissionResultListener { _, result -> denied=result!=0; wake() }
+        Shizuku.addRequestPermissionResultListener { _, result -> denied=result!=android.content.pm.PackageManager.PERMISSION_GRANTED; wake() }
         val filter=IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED); addAction(Intent.ACTION_PACKAGE_REMOVED)
             addAction(Intent.ACTION_PACKAGE_CHANGED); addAction(Intent.ACTION_PACKAGE_REPLACED)

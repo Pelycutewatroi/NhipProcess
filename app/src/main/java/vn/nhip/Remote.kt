@@ -128,8 +128,8 @@ class Remote(private val c:Context,private val event:()->Unit):Backend {
         val installed=runCatching { c.packageManager.getPackageInfo(MANAGER,0) }.isSuccess
         val live=Shizuku.pingBinder()
         api=if (live) Shizuku.getVersion() else 0
-        val grant=live && api>=13 && Shizuku.checkSelfPermission()==0 &&
-            c.checkSelfPermission("moe.shizuku.manager.permission.API_V23")==0
+        val grant=live && api>=13 && Shizuku.checkSelfPermission()==PackageManager.PERMISSION_GRANTED &&
+            c.checkSelfPermission("moe.shizuku.manager.permission.API_V23")==PackageManager.PERMISSION_GRANTED
         uid=if (grant) Shizuku.getUid() else -1
         link=vn.nhip.connection(installed,live,api,grant,uid,lost)
         if (link!=Link.READY) { close(); return }
@@ -146,13 +146,13 @@ class Remote(private val c:Context,private val event:()->Unit):Backend {
             check(run("id").checked().trim()=="2000")
             capabilities=listOf("PACKAGE_USAGE_STATS","SET_ACTIVITY_WATCHER","FORCE_STOP_PACKAGES",
                 "CHANGE_COMPONENT_ENABLED_STATE","MANAGE_APP_OPS_MODES").joinToString("\n") {
-                "$it = ${Shizuku.checkRemotePermission("android.permission.$it")==0}"
+                "$it = ${Shizuku.checkRemotePermission("android.permission.$it")==PackageManager.PERMISSION_GRANTED}"
             }
             link=Link.READY
         }
     }
     override fun run(verb:String,pkg:String,arg:String):ResultLine {
-        check(Shizuku.pingBinder() && uid==2000 && c.checkSelfPermission("moe.shizuku.manager.permission.API_V23")==0)
+        check(Shizuku.pingBinder() && uid==2000 && c.checkSelfPermission("moe.shizuku.manager.permission.API_V23")==PackageManager.PERMISSION_GRANTED)
         return bounded {
             if (useRish) rish.run(verb,pkg,arg)
             else {
@@ -165,7 +165,7 @@ class Remote(private val c:Context,private val event:()->Unit):Backend {
         if (useRish || service==null || (watched==ids && (observer || ids.isEmpty()))) return
         if (ids==watched && SystemClock.elapsedRealtime()<retryObserver) return
         retryObserver=SystemClock.elapsedRealtime()+60000
-        if (ids.isNotEmpty() && Shizuku.checkRemotePermission("android.permission.PACKAGE_USAGE_STATS")!=0) return
+        if (ids.isNotEmpty() && Shizuku.checkRemotePermission("android.permission.PACKAGE_USAGE_STATS")!=PackageManager.PERMISSION_GRANTED) return
         observer=runCatching { bounded { service!!.observe(ids.toIntArray(),callback) } }.getOrDefault(false)
         watched=ids
     }
