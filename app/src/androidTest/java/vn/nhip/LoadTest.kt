@@ -34,7 +34,7 @@ class LoadTest {
         val pkg="vn.probe"
         ins.startActivitySync(Intent(app,Main::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         waitFor { app.remote.link==Link.READY && app.processes.reliable }
-        check(app.packages.fresh("vn.probe.p31").blocked)
+        check(app.packages.fresh("vn.probe.p31").canTarget(currentUser))
         runAction(pkg,Action.DISABLE)
         hold("E")
         check(!app.monitoring)

@@ -19,15 +19,68 @@ class CoreTest {
         assertEquals(Origin.SYSTEM,origin(1))
         assertEquals(Origin.USER,origin(0))
     }
-    @Test fun protectedPackages() {
-        for (p in listOf(SELF,MANAGER,"com.android.systemui","android","com.android.phone"))
-            assertTrue(Safety.protected(p,10123,0,Origin.USER,false,false))
-        assertTrue(Safety.protected(a.pkg,a.uid,0,Origin.USER,true,false))
-        assertTrue(Safety.protected(a.pkg,a.uid,0,Origin.USER,false,true))
-        assertTrue(Safety.protected(a.pkg,2000,0,Origin.USER,false,false))
-        assertTrue(Safety.protected(a.pkg,10123,10,Origin.USER,false,false))
-        assertTrue(Safety.protected(a.pkg,10123,0,Origin.UPDATED,false,false))
-        assertFalse(Safety.protected(a.pkg,a.uid,0,Origin.USER,false,false))
+    @Test fun backgroundOnly() {
+        val service=proc.copy(importance=300)
+        fun shown(vararg processes:Proc)=Row(a,processes.toList()).shown(Facet.defaults)
+        assertFalse(shown())
+        assertFalse(shown(proc))
+        assertFalse(shown(proc.copy(importance=200)))
+        assertFalse(shown(proc.copy(importance=400)))
+        assertFalse(shown(proc.copy(importance=0)))
+        assertFalse(shown(service,proc.copy(pid=43)))
+        assertTrue(shown(service))
+        assertTrue(shown(proc.copy(importance=125)))
+        assertTrue(shown(service,proc.copy(pid=43,importance=400)))
+        assertFalse(Row(a.copy(origin=Origin.SYSTEM),listOf(service)).shown(Facet.defaults))
+        assertFalse(Row(a.copy(origin=Origin.OTHER),listOf(service)).shown(Facet.defaults))
+        assertFalse(Row(a.copy(pkg=SELF),listOf(service)).shown(Facet.defaults))
+        assertFalse(Row(a,emptyList(),"STRICT").shown(Facet.defaults))
+        assertTrue(Row(a,emptyList(),"STRICT").shown(Facet.rules))
+        assertFalse(Row(a,emptyList()).shown(Facet.defaults))
+    }
+    @Test fun filterCombinations() {
+        val row=Row(a.copy(origin=Origin.SYSTEM),listOf(proc.copy(importance=125,rss=10240)))
+        val options=Facet.defaults+Facet.SYSTEM
+        assertTrue(row.shown(options))
+        assertFalse(row.shown(options-Facet.FGS))
+        assertFalse(row.shown(options-Facet.RAM_SMALL))
+        assertFalse(row.shown(options-Facet.ONE))
+        assertFalse(row.shown(options-Facet.NO_RULE))
+        assertTrue(row.shown(Facet.all))
+        assertFalse(row.shown(emptySet()))
+        assertTrue(Row(a,emptyList()).shown(Facet.defaults+Facet.INACTIVE))
+        assertTrue(Row(a,listOf(proc.copy(importance=400))).shown(Facet.defaults+Facet.CACHED))
+        assertFalse(row.shown(Facet.rules))
+        assertTrue(row.copy(lock="STRICT",tags=setOf(Facet.STRICT)).shown(Facet.rules))
+        assertFalse(row.copy(lock="STRICT",tags=setOf(Facet.STRICT)).shown(Facet.rules-Facet.STRICT))
+        assertEquals(options,Facet.load(options.map { it.name }.toSet()))
+        assertEquals(Facet.defaults,Facet.load(null))
+    }
+    @Test fun fallbackMemory() {
+        val partial=Row(a,listOf(proc.copy(rss=2048),proc.copy(pid=48)))
+        assertEquals(2048L,partial.rss)
+        assertTrue(partial.partialRss)
+        assertNull(Row(a,listOf(proc)).rss)
+        val samples=parsePs("PID UID RSS NAME\n42 10123 32000 custom\n48 10123 1234 other\n49 10123 - other")
+        val result=mergeRss(partial.processes,samples)
+        assertEquals(2048L,result.first().rss)
+        assertEquals(1234L,result.last().rss)
+        assertFalse(Row(a,result).partialRss)
+        assertEquals(3282L,Row(a,result).rss)
+        assertEquals(-1L,mergeRss(listOf(proc.copy(uid=10124)),samples).first().rss)
+        assertEquals(-1L,mergeRss(listOf(proc.copy(name="reused")),samples).first().rss)
+        assertEquals(32000L,mergeRss(listOf(proc),samples).first().rss)
+    }
+    @Test fun currentPackageActions() {
+        for (pkg in listOf(a.pkg,SELF,MANAGER,"com.android.settings")) {
+            assertTrue(a.copy(pkg=pkg,sensitive=true).canTarget(0))
+        }
+        assertTrue(a.copy(origin=Origin.SYSTEM,uid=1000,sensitive=true).canTarget(0))
+        assertFalse(a.copy(origin=Origin.OTHER).canTarget(0))
+        assertFalse(a.copy(uid=1010123).canTarget(0))
+        assertFalse(a.copy(pkg="bad;id").canTarget(0))
+        assertFalse(proc.copy(packages=listOf("other.app")).belongsTo(a.pkg,a.uid))
+        assertTrue(proc.copy(uid=99001).belongsTo(a.pkg,a.uid))
     }
     @Test fun ownership() {
         val owners=mapOf(10123 to listOf(a.pkg,"x.y"))
@@ -41,7 +94,7 @@ class CoreTest {
     @Test fun query() {
         val row=Row(a,listOf(proc,proc.copy(pid=60)))
         listOf("Mẫu","vn.pro","42","10123","60").forEach { assertTrue(row.matches(it)) }
-        assertTrue(row.filter(3)); assertTrue(row.filter(7)); assertFalse(row.filter(4))
+        assertTrue(row.shown(Facet.defaults + Facet.TOP)); assertFalse(row.shown(Facet.defaults))
     }
     @Test fun appOps() {
         val op=ops.first()

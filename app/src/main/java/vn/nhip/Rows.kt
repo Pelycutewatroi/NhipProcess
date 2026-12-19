@@ -82,25 +82,31 @@ class Rows(val main:Main,val scope:CoroutineScope):androidx.recyclerview.widget.
                 }
                 pkg.setOnLongClickListener { main.copyText(a.pkg); true }
             }
-            val state=row.processes.minByOrNull { it.importance }?.state?:if(a.stopped)"Stopped" else "—"
-            val rss=row.rss?.let { "${it/1024} MiB" }?:"—"
+            val state=when(row.activity) {
+                Facet.INACTIVE -> if(a.stopped) app.t("Đã dừng","Stopped") else app.t("Không chạy","Inactive")
+                Facet.UNKNOWN -> "?"
+                else -> app.t(row.activity.vi,row.activity.en)
+            }
+            val rss=row.rss?.let {
+                val size=if(it<1024) "$it KiB" else "${it/1024} MiB"
+                if(row.partialRss) "≥$size" else size
+            }?:"—"
             val cpu=row.cpu?.let { String.format(Locale.ROOT,"%.1f%%",it) }?:"—"
             stats.text=buildString {
                 append(if(!a.enabled) "Disabled" else state)
-                if(a.blocked) append(" • 🔒")
                 if(row.lock.isNotBlank()) append("  ${row.lock}")
                 if(row.processes.isNotEmpty()) append("\n×${row.processes.size}  RSS $rss  CPU $cpu")
             }
             val multi=main.multi
-            val restore=row.lock.isNotEmpty()
-            act.visibility=if(a.blocked && !restore) View.GONE else View.VISIBLE
+            val restore=row.lock.isNotEmpty() && (row.processes.isEmpty() || !a.canTarget(currentUser))
+            act.visibility=if(!a.canTarget(currentUser) && !restore) View.GONE else View.VISIBLE
             act.text=when {
                 multi -> if(a.pkg in selected) "✓" else "○"
                 restore -> app.t("Khôi phục","Restore")
                 else -> app.t("Dừng","Stop")
             }
             fun toggle() {
-                if(a.blocked && !restore) return
+                if(!a.canTarget(currentUser) && !restore) return
                 if(!selected.add(a.pkg)) selected.remove(a.pkg)
                 if(bindingAdapterPosition>=0) notifyItemChanged(bindingAdapterPosition,1)
                 main.updateBatch()

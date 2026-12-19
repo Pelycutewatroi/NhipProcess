@@ -5,27 +5,28 @@ import android.content.*
 import android.content.pm.*
 import android.provider.Settings
 import android.telecom.TelecomManager
-import android.media.AudioManager
 
-data class App(val pkg:String,val label:String,val uid:Int,val origin:Origin,val blocked:Boolean,
-               val enabled:Boolean,val stopped:Boolean,val stamp:Long,val identity:String="")
-data class Row(val app:App,val processes:List<Proc>,val lock:String="",val stale:Boolean=false) {
-    val rss get()=processes.takeIf { it.isNotEmpty() && it.all { p->p.rss>=0 } }?.sumOf { it.rss }
+data class App(val pkg:String,val label:String,val uid:Int,val origin:Origin,val sensitive:Boolean,
+               val enabled:Boolean,val stopped:Boolean,val stamp:Long,val identity:String="",val shared:Boolean=false) {
+    fun canTarget(user:Int)=origin!=Origin.OTHER && uid>=0 && uid/100000==user && validName.matches(pkg)
+}
+data class Row(val app:App,val processes:List<Proc>,val lock:String="",val stale:Boolean=false,val tags:Set<Facet> = emptySet()) {
+    private val measured=processes.count { it.rss>0 }
+    val rss=if(measured==0) null else processes.sumOf { it.rss.coerceAtLeast(0L) }
+    val partialRss=measured in 1 until processes.size
     val cpu get()=processes.takeIf { it.isNotEmpty() && it.all { p->p.cpu!=null } }?.sumOf { it.cpu!! }
+    // One classification per package. A helper never makes a visible app background.
+    val activity=when {
+        processes.isEmpty() -> Facet.INACTIVE
+        processes.any { it.importance in 1..100 } -> Facet.TOP
+        processes.any { it.importance in 101..200 && it.importance!=125 } -> Facet.VISIBLE
+        processes.any { it.importance==125 || it.fgs } -> Facet.FGS
+        processes.any { it.importance in 201..399 } -> Facet.BG
+        processes.all { it.importance in 400..999 } -> Facet.CACHED
+        else -> Facet.UNKNOWN
+    }
     fun matches(q:String) = q.isBlank() || app.label.contains(q,true) || app.pkg.contains(q,true) ||
         app.uid.toString().contains(q) || processes.any { it.pid.toString().contains(q) || it.name.contains(q,true) }
-    fun filter(i:Int)=when(i) {
-        1 -> processes.isNotEmpty()
-        2 -> processes.any { it.state=="Cached" }
-        3 -> processes.any { it.state in listOf("TOP","Visible","FGS") }
-        4 -> processes.any { it.state=="BG" }
-        5 -> lock.isNotEmpty()
-        6 -> app.blocked
-        7 -> app.origin==Origin.USER
-        8 -> app.origin in listOf(Origin.SYSTEM,Origin.UPDATED)
-        9 -> app.origin==Origin.OTHER
-        else -> true
-    }
 }
 class Packages(private val c:Context) {
     private val pm=c.packageManager
@@ -55,11 +56,13 @@ class Packages(private val c:Context) {
         val sensitive=name in protected || pi.sharedUserId!=null ||
             pi.services.orEmpty().any { it.permission?.substringAfterLast('.') in special } ||
             pi.receivers.orEmpty().any { it.permission=="android.permission.BIND_DEVICE_ADMIN" }
-        val blocked=Safety.protected(name,info.uid,currentUser,origin,shared,sensitive)
-        return App(name,pm.getApplicationLabel(info).toString().take(100),info.uid,origin,blocked,
-            info.enabled,info.flags and ApplicationInfo.FLAG_STOPPED!=0,pi.lastUpdateTime,identity)
+        val risk=Safety.sensitive(name,info.uid,currentUser,origin,shared,sensitive)
+        return App(name,pm.getApplicationLabel(info).toString().take(100),info.uid,origin,risk,
+            info.enabled,info.flags and ApplicationInfo.FLAG_STOPPED!=0,pi.lastUpdateTime,identity,shared || pi.sharedUserId!=null)
     }
-    fun release() { cache=emptyList(); dirty=true }
+    private val changes=mutableSetOf<String>()
+    fun invalidate(pkg:String) { changes.add(pkg) }
+    fun release() { cache=emptyList(); dirty=true;changes.clear() }
     fun all():List<App> {
         if (dirty || cache.isEmpty()) {
             dirty=false
@@ -70,6 +73,12 @@ class Packages(private val c:Context) {
                 val pi=if (origin(ai.flags)==Origin.USER) runCatching { pm.getPackageInfo(it.packageName,extra) }.getOrNull() else it
                 pi?.let { p -> describe(p,roles,counts[ai.uid]!=1) }
             } }
+        }
+        if(changes.isNotEmpty()) {
+            cache=cache.mapNotNull { a ->
+                if(a.pkg !in changes) a else runCatching { fresh(a.pkg) }.getOrNull()
+            }
+            changes.clear()
         }
         return cache
     }
@@ -84,21 +93,12 @@ class Packages(private val c:Context) {
         return describe(pi,roles(),extraProtection || pm.getPackagesForUid(uid)?.singleOrNull()!=name,identity)
     }
     fun enabled(pkg:String)=enableModes[pm.getApplicationEnabledSetting(pkg)]
-    fun checkActivity(app:App, processes:List<Proc>, automatic:Boolean, trusted:Boolean) {
-        check(!app.blocked) { "Protected • ${app.pkg}" }
-        val audio=c.getSystemService(AudioManager::class.java)
-        val active=processes.filter { it.uid==app.uid || app.pkg in it.packages }
-        check(active.none { it.fgs || it.importance==125 } && audio.mode==AudioManager.MODE_NORMAL &&
-            !audio.isMusicActive) { "FGS / audio / call" }
-        check(active.none { it.packages.size>1 }) { "Shared process" }
-        if (automatic) check(trusted && active.isNotEmpty() && active.all { it.importance>0 }) { "Unknown process" }
-    }
 }
 
 class Processes(val remote:Remote) {
     var reliable=false
     var diagnostics=""
-    fun read(details:Boolean):List<Proc> {
+    fun read(details:Boolean,forcePs:Boolean=false):List<Proc> {
         reliable=false
         if(!details) remote.directList()?.let {
             reliable=true
@@ -114,24 +114,24 @@ class Processes(val remote:Remote) {
         reliable=rows!=null && rows.isNotEmpty() && binder.err.contains("FGS=true")
         diagnostics=binder?.err?:"ps • FGS ?"
         if (rows!=null && !details) return rows
-        val ps=runCatching { remote.run("ps",SELF,if(details)"ui" else "fresh").checked().lines().mapNotNull { line ->
-            val f=line.trim().split(Regex("\\s+"),limit=4)
-            if(f.size<4) null else f[0].toIntOrNull()?.let { pid ->
-                Proc(pid,f[1].toInt(),f[3],emptyList(),0,f[2].toLongOrNull()?:-1)
-            }
-        } }.getOrElse { if (rows==null) throw it else emptyList() }
+        val needRss=rows==null || rows.any { it.rss<=0 }
+        val ps=runCatching {
+            val mode=if(!details || needRss || forcePs) "fresh" else "ui"
+            parsePs(remote.run("ps",SELF,mode).checked())
+        }.getOrElse { if (rows==null) throw it else emptyList() }
         if(rows==null) return ps
         val ids=rows.mapTo(hashSetOf()) { it.pid }
-        return rows+ps.filter { it.pid !in ids && it.uid%100000<10000 }
+        val measured=if(needRss) mergeRss(rows,ps) else rows
+        return measured+ps.filter { it.pid !in ids && it.uid%100000<10000 }
     }
-    fun group(apps:List<App>, processes:List<Proc>, locks:Map<String,String>):List<Row> {
+    fun group(apps:List<App>, processes:List<Proc>, locks:Map<String,Record>):List<Row> {
         val uid=apps.associate { it.pkg to it.uid }
         val owners=apps.groupBy({it.uid},{it.pkg})
         val grouped=processes.groupBy { owner(it,owners,uid,currentUser) }
         val missing=locks.keys-uid.keys
-        return apps.map { Row(it,grouped[it.pkg].orEmpty(),locks[it.pkg].orEmpty()) }+
+        return apps.map { Row(it,grouped[it.pkg].orEmpty(),locks[it.pkg]?.summary().orEmpty(),tags=locks[it.pkg]?.tags().orEmpty()) }+
             grouped[null].orEmpty().map { p ->
                 Row(App("#${p.pid}",p.name,p.uid,Origin.OTHER,true,true,false,0),listOf(p))
-            }+missing.map { Row(App(it,it,-1,Origin.OTHER,true,false,false,0),emptyList(),locks.getValue(it),true) }
+            }+missing.map { Row(App(it,it,-1,Origin.OTHER,true,false,false,0),emptyList(),locks.getValue(it).summary(),true,locks.getValue(it).tags()) }
     }
 }

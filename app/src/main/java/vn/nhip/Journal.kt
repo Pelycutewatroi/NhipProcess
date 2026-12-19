@@ -21,6 +21,13 @@ class Record(val data:JSONObject) {
         if (changes.has(field)) check(after(field)==from) { "Conflict • $field" }
         if(from!=to) changes.put(field,JSONObject().put("before",from).put("after",to).put("verified",false))
     }
+    fun tags()=buildSet {
+        if(changes.has("enabled")) add(Facet.DISABLE)
+        if(ops.any { changes.has(it) }) add(Facet.LIMIT)
+        if(rule.mode=="STRICT") add(Facet.STRICT)
+        if(rule.mode=="BACKGROUND") add(Facet.AUTO)
+        if(rule.until>System.currentTimeMillis()) add(Facet.PAUSED)
+    }
     fun summary()=listOfNotNull(if (changes.has("enabled")) "⛔" else null,
         if (ops.any { changes.has(it) }) "AppOps" else null,
         rule.mode.takeIf { it.isNotEmpty() }?.let { "$it ×${rule.count}" },

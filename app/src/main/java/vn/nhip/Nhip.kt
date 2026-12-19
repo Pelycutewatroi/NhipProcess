@@ -75,7 +75,22 @@ class Nhip:Application() {
             }
         }
     }
-    private fun refresh():Int {
+    // Called under mutex. Publish the post-action state before starting the next item.
+    fun perform(pkg:String,action:Action,grace:Int=15,cooldown:Int=30,minutes:Int=10) {
+        try {
+            recovery.act(pkg,action,grace,cooldown,minutes)
+        } finally {
+            if(visible) refreshAfterChange()
+        }
+    }
+    fun refreshAfterChange() {
+        try { refresh(afterChange=true) }
+        catch(e:Exception) {
+            screen.value=screen.value.copy(rows=emptyList(),error=e.message?:e.javaClass.simpleName)
+            wake()
+        }
+    }
+    private fun refresh(afterChange:Boolean=false):Int {
         val records=db.records()
         val auto=records.filter { it.rule.mode.isNotEmpty() }
         val needed=auto.isNotEmpty() && !recovery.paused && !remote.useRish
@@ -95,7 +110,7 @@ class Nhip:Application() {
             if (remote.link==Link.READY) {
                 val ids=if (needed && !prefs.getBoolean("poll",false)) auto.map { it.data.getInt("uid") }.sorted() else emptyList()
                 remote.watch(ids)
-                processes.read(visible)
+                processes.read(visible,forcePs=afterChange)
             } else emptyList()
         }.getOrElse { error=it.message?:it.javaClass.simpleName; emptyList() }
         val trusted=remote.link==Link.READY && error.isEmpty() && processes.reliable && !remote.useRish
@@ -109,9 +124,11 @@ class Nhip:Application() {
             }
         }
         connected=trusted
-        if(needed && monitoring && trusted) {
+        if(!afterChange && needed && monitoring && trusted) {
+            val before=recovery.revision
             val alert=recovery.tick(auto,items)
             if (alert.isNotEmpty()) warning=alert
+            if (before!=recovery.revision && visible) return refresh(afterChange=true)
         }
         val pids=items.mapTo(hashSetOf()) { it.pid }
         stable=if(lastSet==pids) stable+1 else 0
@@ -124,7 +141,7 @@ class Nhip:Application() {
             stable>3 -> 12
             else -> 5
         }
-        val locks=records.filter { it.locked }.associate { it.pkg to it.summary() }
+        val locks=records.filter { it.locked }.associateBy { it.pkg }
         val rows=if(visible) processes.group(packages.all(),items,locks) else emptyList()
         val mem=ActivityManager.MemoryInfo()
         getSystemService(ActivityManager::class.java).getMemoryInfo(mem)
@@ -138,6 +155,7 @@ class Nhip:Application() {
             mutex.withLock {
                 prefs.edit().putBoolean("pause",value).commit()
                 if (disable) db.records().forEach { recovery.revoke(it.pkg) }
+                if (visible) refreshAfterChange()
             }
             wake()
         }

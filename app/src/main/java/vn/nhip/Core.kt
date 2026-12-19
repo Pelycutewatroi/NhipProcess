@@ -59,7 +59,7 @@ fun connection(installed:Boolean, live:Boolean, api:Int, granted:Boolean, uid:In
     else -> Link.READY
 }
 object Safety {
-    fun protected(pkg:String, uid:Int, user:Int, origin:Origin, shared:Boolean, sensitive:Boolean):Boolean =
+    fun sensitive(pkg:String, uid:Int, user:Int, origin:Origin, shared:Boolean, sensitive:Boolean):Boolean =
         origin != Origin.USER || uid / 100000 != user || uid % 100000 !in 10000..19999 ||
         pkg in setOf(MANAGER,SELF,"com.android.shell","com.android.systemui","com.android.settings",
             "com.android.phone","com.android.permissioncontroller","com.android.packageinstaller") ||
@@ -95,6 +95,33 @@ fun owner(p:Proc, byUid:Map<Int,List<String>>, uidByPkg:Map<String,Int>, user:In
     }
     return if (declared.isEmpty()) candidates.singleOrNull() else null
 }
+private val spaces=Regex("\\s+")
+fun parsePs(output:String):List<Proc> = output.lineSequence().mapNotNull { line ->
+    val f=line.trim().split(spaces,limit=4)
+    if(f.size!=4) return@mapNotNull null
+    val pid=f[0].toIntOrNull()?:return@mapNotNull null
+    val uid=f[1].toIntOrNull()?:return@mapNotNull null
+    val rss=f[2].toLongOrNull()?.takeIf { it>0 }?:-1L
+    Proc(pid,uid,f[3],emptyList(),0,rss)
+}.toList()
+
+// Keep AMS ownership and importance. Never add a second process for an RSS sample.
+fun mergeRss(ams:List<Proc>,ps:List<Proc>):List<Proc> {
+    val byPid=ps.associateBy { it.pid }
+    return ams.map { p ->
+        val fallback=byPid[p.pid]
+        if(p.rss>0 || fallback==null || fallback.rss<=0 || fallback.uid!=p.uid || fallback.name!=p.name) p
+        else p.copy(rss=fallback.rss)
+    }
+}
+
+// An explicit AMS package list takes precedence over a shared numeric UID.
+fun Proc.belongsTo(pkg:String,appUid:Int):Boolean {
+    if(uid/100000!=appUid/100000) return false
+    if(packages.isEmpty()) return uid==appUid && (name==pkg || name.startsWith("$pkg:"))
+    return pkg in packages && (uid==appUid || uid%100000 in 90000..99999)
+}
+
 enum class Action { STOP, LIMIT, BACKGROUND, STRICT, DISABLE, UNLOCK, RESTORE }
 data class Rule(val mode:String="",val grace:Int=15,val cooldown:Int=30,val until:Long=0,
                 val last:Long=0,val count:Int=0,val burst:Int=0,val left:Long=0)

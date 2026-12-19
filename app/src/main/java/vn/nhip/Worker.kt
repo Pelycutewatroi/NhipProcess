@@ -32,6 +32,22 @@ class Worker(private val context:Context) : IWorker.Stub() {
         Runner.cancel()
         exitProcess(0)
     }
+    // Some OEM builds mask stat or change the owner of /proc/PID. Validate the
+    // real UID in status before accepting VmRSS from the fallback.
+    private fun statusRss(pid:Int,uid:Int):Long=runCatching {
+        var owner=-1
+        var rss=-1L
+        File("/proc/$pid/status").bufferedReader().useLines { lines ->
+            for(line in lines) {
+                if(line.startsWith("Uid:")) owner=line.substringAfter(':').trim().takeWhile { it.isDigit() }.toInt()
+                if(line.startsWith("VmRSS:")) {
+                    rss=line.substringAfter(':').trim().takeWhile { it.isDigit() }.toLong()
+                    break
+                }
+            }
+        }
+        if(owner==uid && rss>0L) rss else -1L
+    }.getOrDefault(-1L)
     private fun snapshot(details:Boolean):ResultLine {
         @Suppress("UNCHECKED_CAST")
         val list=amClass.getMethod("getRunningAppProcesses").invoke(am) as List<ActivityManager.RunningAppProcessInfo>
@@ -51,8 +67,9 @@ class Worker(private val context:Context) : IWorker.Stub() {
                 if (Os.stat(dir.path).st_uid!=p.uid) null
                 else stat(File(dir,"stat").readText(),now,page)
             }.getOrNull()
+            val rss=s?.rss?.takeIf { it>0 }?:if(details) statusRss(p.pid,p.uid) else -1L
             val percent=if (s==null) null else cpu(samples.put(p.pid,s),s,hz)
-            sb.append("${p.pid}|${p.uid}|${p.importance}|${s?.rss?:-1}|${percent?:"-"}|")
+            sb.append("${p.pid}|${p.uid}|${p.importance}|$rss|${percent?:"-"}|")
             sb.append(if (fg==null) "?" else if (p.uid in fg) "1" else "0")
             sb.append("|${p.pkgList?.joinToString(",").orEmpty()}|${p.processName.replace(Regex("[|\\r\\n]"),"_")}\n")
         }

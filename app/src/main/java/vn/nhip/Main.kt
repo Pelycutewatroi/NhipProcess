@@ -18,6 +18,7 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.*
 import androidx.recyclerview.widget.*
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.*
@@ -39,7 +40,9 @@ class Main:AppCompatActivity() {
     private var tab=0
     var multi=false
     private var query=""
-    private var filter=0
+    private var filter:Set<Facet> = Facet.defaults
+    private lateinit var empty:TextView
+    private lateinit var filterButton:MaterialButton
     private var sort=0
     private var order=emptyMap<String,Int>()
     private var renderJob:Job?=null
@@ -72,6 +75,7 @@ class Main:AppCompatActivity() {
     override fun onCreate(state:Bundle?) {
         delegate.localNightMode=prefs.getInt("theme",AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
         super.onCreate(state)
+        filter=Facet.load(prefs.getStringSet("process_filters",null))
         val root=column()
         ViewCompat.setOnApplyWindowInsetsListener(root) { v,i ->
             val pad=i.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -93,9 +97,9 @@ class Main:AppCompatActivity() {
         root.addView(content,LinearLayout.LayoutParams(-1,0,1f))
         val nav=BottomNavigationView(this).apply {
             labelVisibilityMode=com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_LABELED
-            val icons=listOf(android.R.drawable.ic_menu_sort_by_size,android.R.drawable.ic_lock_lock,
+            val icons=listOf(android.R.drawable.ic_menu_sort_by_size,
                 android.R.drawable.ic_menu_recent_history,android.R.drawable.ic_menu_preferences)
-            listOf(t("Tiến trình","Processes"),t("Quy tắc","Rules"),t("Lịch sử","History"),t("Cài đặt","Settings"))
+            listOf(t("Tiến trình","Processes"),t("Lịch sử","History"),t("Cài đặt","Settings"))
                 .forEachIndexed { i,name -> menu.add(0,100+i,i,name).setIcon(icons[i]) }
             setOnItemSelectedListener { page(it.itemId-100); true }
         }
@@ -127,16 +131,30 @@ class Main:AppCompatActivity() {
         val intent=packageManager.getLaunchIntentForPackage(pkg)
         if(intent==null) message(t("Không thể mở","Cannot open")) else runCatching { startActivity(intent) }
     }
-    private fun filters()=t("Tất cả|Đang chạy|Cached|Tiền cảnh|Chạy nền|Bị khóa|Bảo vệ|Bên thứ ba|Hệ thống|Native / chưa rõ",
-        "All|Running|Cached|Foreground|Background|Locked|Protected|Third party|System|Native / unknown").split("|")
+    private fun filterCaption()=t("Lọc","Filter")+if(filter==Facet.defaults) "" else " •"
+    private fun setFilters(next:Set<Facet>) {
+        filter=next
+        prefs.edit().putStringSet("process_filters",next.map { it.name }.toSet()).apply()
+        filterButton.text=filterCaption()
+        order=emptyMap()
+        adapter.selected.clear()
+        multi=false
+        updateBatch()
+        adapter.notifyItemRangeChanged(0,adapter.itemCount,1)
+        list.scrollToPosition(0)
+        render(app.screen.value)
+    }
+    private fun restoreAll() {
+        confirm(app.screen.value.rows.filter { it.lock.isNotBlank() }.map { it.app.pkg },Action.RESTORE)
+    }
     private fun sorts()=t("Tên|RAM|CPU|Số tiến trình|Trạng thái","Name|RAM|CPU|Processes|State").split("|")
     private fun page(index:Int) {
-        tab=index;app.history=index==2;app.wake()
+        tab=index;app.history=index==1;app.wake()
         renderJob?.cancel()
         if(::list.isInitialized) list.adapter=null
         content.removeAllViews()
-        query="";filter=0;multi=false;adapter.selected.clear();order=emptyMap()
-        if(index<=1) {
+        query="";multi=false;adapter.selected.clear();order=emptyMap()
+        if(index==0) {
             summary=label(13).apply { setPadding(dp(16),0,dp(16),dp(4)) }
             content.addView(summary)
             val search=EditText(this).apply {
@@ -147,10 +165,9 @@ class Main:AppCompatActivity() {
             }
             content.addView(search)
             tools=horizontal().apply { setPadding(dp(8),0,dp(8),0) }
-            val filterButton=button(filters()[0]) {}
-            filterButton.setOnClickListener {
-                choose(filters()) { filter=it;filterButton.text=filters()[it];order=emptyMap();render(app.screen.value) }
-            }
+            filterButton=button(filterCaption()) {
+                showFilters(filter,query,::setFilters)
+            }.apply { setIconResource(R.drawable.ic_filter) }
             tools.addView(filterButton)
             tools.addView(button(t("Xếp","Sort")) { choose(sorts()) { sort=it;order=emptyMap();render(app.screen.value) } })
             select=button(t("Chọn","Select")) {
@@ -160,14 +177,17 @@ class Main:AppCompatActivity() {
             tools.addView(select)
             batch=button("") { actionPicker() }
             tools.addView(batch)
-            if(index==1) {
-                tools.addView(button(t("Khôi phục hết","Restore all")) {
-                    confirm(app.screen.value.rows.filter { it.lock.isNotBlank() }.map { it.app.pkg },Action.RESTORE)
-                })
-                tools.addView(button(t("Tắt tự động","Auto off")) { allOff() })
+            tools.addView(button(t("Có quy tắc","With rules")) { setFilters(Facet.rules) })
+            tools.addView(button(t("Khôi phục hết","Restore all")) { restoreAll() })
+            tools.addView(button(t("Tắt tự động","Auto off")) { allOff() })
+            empty=label(15).apply {
+                gravity=Gravity.CENTER
+                setPadding(dp(16))
+                isVisible=false
             }
             updateBatch()
             content.addView(HorizontalScrollView(this).apply { addView(tools);isHorizontalScrollBarEnabled=false })
+            content.addView(empty)
             list=RecyclerView(this).also {
                 it.layoutManager=LinearLayoutManager(this)
                 it.adapter=adapter
@@ -180,7 +200,7 @@ class Main:AppCompatActivity() {
             content.addView(ScrollView(this).apply { addView(box) })
             summary=label(14).apply { setTextIsSelectable(true) }
             box.addView(summary)
-            if(index==3) settings(box)
+            if(index==2) settings(box)
         }
         render(app.screen.value)
     }
@@ -191,20 +211,16 @@ class Main:AppCompatActivity() {
     }
     private fun render(s:Screen) {
         status.text=app.status()+if(s.error.isBlank())"" else "\n⚠ "+s.error.take(140)
-        if(tab==2) { summary.text=s.history.ifBlank { t("Chưa có thao tác","No actions") };return }
-        if(tab==3) { summary.text="${app.processes.diagnostics} • ${s.period}s\n${app.remote.capabilities}\n${app.warning}";return }
+        if(tab==1) { summary.text=s.history.ifBlank { t("Chưa có thao tác","No actions") };return }
+        if(tab==2) { summary.text="${app.processes.diagnostics} • ${s.period}s\n${app.remote.capabilities}\n${app.warning}";return }
         val q=query
         val f=filter
         val mode=sort
         val saved=order
-        val locked=tab==1
-        val running=s.rows.count { it.app.origin!=Origin.OTHER && it.processes.isNotEmpty() }
-        summary.text=t("RAM trống","Available RAM")+" ${s.ram}\n"+t("Đang chạy","Running")+" ${if(app.remote.link==Link.READY && s.error.isBlank()) running else "—"}   •   "+t("Khóa","Locked")+" ${s.locks}   •   ${s.period}s"
         renderJob?.cancel()
         renderJob=lifecycleScope.launch {
             val rows=withContext(Dispatchers.Default) {
-                val filtered=s.rows.filter { (!locked || it.lock.isNotEmpty()) && it.filter(f) && it.matches(q) &&
-                    (it.app.origin!=Origin.OTHER || f==9 || q.isNotEmpty() || it.lock.isNotEmpty()) }
+                val filtered=s.rows.filter { it.shown(f) && it.matches(q) }
                 val sorted=when(mode) {
                     1 -> filtered.sortedByDescending { it.rss?:-1 }
                     2 -> filtered.sortedByDescending { it.cpu?:-1.0 }
@@ -215,6 +231,18 @@ class Main:AppCompatActivity() {
                 if(mode in 1..2 && saved.isNotEmpty()) sorted.sortedBy { saved[it.app.pkg]?:Int.MAX_VALUE } else sorted
             }
             if(mode in 1..2 && saved.isEmpty()) order=rows.mapIndexed { i,r->r.app.pkg to i }.toMap()
+            val caption=if(f==Facet.defaults) t("App chạy nền","Background apps") else t("Kết quả","Results")
+            summary.text=t("RAM trống","Available RAM")+" ${s.ram}\n$caption ${rows.size}  •  "+t("Quy tắc","Rules")+" ${s.locks}  •  ${s.period}s"
+            empty.isVisible=rows.isEmpty()
+            if(rows.isEmpty()) empty.text=when {
+                app.remote.link!=Link.READY -> t("Chạm trạng thái Shizuku để kết nối.","Tap the Shizuku status to connect.")
+                s.error.isNotBlank() -> t("Không đọc được tiến trình.","Process list unavailable.")
+                q.isNotBlank() || f!=Facet.defaults -> t("Không có kết quả. Chạm Lọc để điều chỉnh.","No matches. Tap Filter to adjust.")
+                s.rows.any { it.activity==Facet.UNKNOWN && it.app.origin==Origin.USER } ->
+                    t("Không rõ trạng thái nền. Chọn Có PID trong Lọc để xem.","Background state unavailable. Select Running in Filter.")
+                else -> t("Không có app bên thứ ba đang chạy nền.","No third-party apps running in the background.")
+            }
+            if(multi && adapter.selected.retainAll(rows.mapTo(hashSetOf()) { it.app.pkg })) updateBatch()
             adapter.submitList(rows)
         }
     }
@@ -245,9 +273,11 @@ class Main:AppCompatActivity() {
                 r.processes.joinToString("\n") { "PID ${it.pid} • UID ${it.uid} • ${it.state}\n${it.name} • RSS ${it.rss.takeIf { n->n>=0 }?:"—"} KiB" }
             setTextIsSelectable(true)
         })
-        if(a.blocked) box.addView(label(16,true).apply { text=t("Được bảo vệ • chỉ đọc","Protected • read only") })
+        if(r.partialRss) box.addView(label().apply {
+            text=t("≥ là tổng RAM tối thiểu vì có PID chưa đọc được.","≥ is a lower bound because some PIDs lack RAM data.")
+        })
         for(action in Action.entries) {
-            if(a.blocked && !(r.lock.isNotEmpty() && action==Action.RESTORE)) continue
+            if(!a.canTarget(currentUser) && !(r.lock.isNotEmpty() && action==Action.RESTORE)) continue
             if(r.lock.isBlank() && action in listOf(Action.RESTORE,Action.UNLOCK)) continue
             box.addView(button(caption(action)) { sheet.dismiss();confirm(listOf(a.pkg),action) }.apply {
                 if(action==Action.DISABLE || action==Action.STRICT) setTextColor(Color.rgb(200,65,55))
@@ -288,7 +318,14 @@ class Main:AppCompatActivity() {
         val grace=if(action==Action.BACKGROUND)number(t("Chờ (giây)","Grace (s)"),"grace",15) else null
         val cooldown=if(auto)number("Cooldown (s)","cool",30) else null
         val minutes=if(action==Action.UNLOCK)number(t("Phút","Minutes"),"minutes",10) else null
-        val text="$warning\n"+t("Android 15 có thể hủy PendingIntent khi buộc dừng. Không thể phục hồi.","Android 15 can cancel PendingIntents on force stop. They cannot be restored.")+
+        val targets=names.toHashSet()
+        val caution=app.screen.value.rows.any { row ->
+            row.app.pkg in targets && (row.app.sensitive || row.processes.any { it.fgs || it.importance==125 })
+        }
+        val risk=if(caution && action !in listOf(Action.UNLOCK,Action.RESTORE))
+            t("Có gói hệ thống, dịch vụ đang hoạt động hoặc UID dùng chung. Thao tác có thể ngắt kết nối, ảnh hưởng ứng dụng khác hoặc làm máy mất ổn định.",
+              "System, active service or shared UID. This may interrupt connectivity, affect other apps or destabilize the device.")+"\n\n" else ""
+        val text="$risk$warning\n"+t("Android 15 có thể hủy PendingIntent khi buộc dừng. Không thể phục hồi.","Android 15 can cancel PendingIntents on force stop. They cannot be restored.")+
             "\n\nUser $currentUser • ${names.size}\n"+names.take(12).joinToString("\n")
         MaterialAlertDialogBuilder(this).setTitle(caption(action)).setMessage(text).setView(box)
             .setNegativeButton(android.R.string.cancel,null).setPositiveButton(caption(action)) { _,_ ->
@@ -312,7 +349,7 @@ class Main:AppCompatActivity() {
                                 failures.add(t("Đã dừng khi đóng giao diện","Stopped when UI closed"))
                                 break
                             }
-                            runCatching { app.recovery.act(name,action,g,cool,m) }.onFailure { failures.add("$name • ${it.message}") }
+                            runCatching { app.perform(name,action,g,cool,m) }.onFailure { failures.add("$name • ${it.message}") }
                         }
                     } finally { if(cancel)app.recovery.cancelling.removeAll(names.toSet()) }
                     failures
@@ -335,6 +372,7 @@ class Main:AppCompatActivity() {
     private fun settings(box:LinearLayout) {
         fun item(name:String,click:()->Unit) { box.addView(button(name,click)) }
         item(t("Kết nối / xin quyền Shizuku","Connect / request Shizuku")) { permission() }
+        item(t("Khôi phục tất cả thay đổi","Restore all changes")) { restoreAll() }
         item(t("Tạm dừng giám sát","Pause monitoring")) { app.pause(true) }
         item(t("Tiếp tục giám sát","Resume monitoring")) { app.pause(false) }
         item(t("Tắt tất cả quy tắc tự động","Stop all automatic rules")) { allOff() }

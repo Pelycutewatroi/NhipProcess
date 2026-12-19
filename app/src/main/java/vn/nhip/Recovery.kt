@@ -4,22 +4,20 @@ import java.util.concurrent.ConcurrentHashMap
 
 class Recovery(val packages:Packages,val processes:Processes,val db:Journal) {
     private val backend=processes.remote
+    var revision=0L
+        private set
     val cancelling=ConcurrentHashMap.newKeySet<String>()
     @Volatile var paused=false
     private fun read(pkg:String,field:String)=if (field=="enabled") packages.enabled(pkg)
         else parseMode(backend.run(field,pkg).checked(),field)
     private fun guard(r:Record,automatic:Boolean=false,restore:Boolean=false):App {
         val a=packages.fresh(r.pkg)
-        check(a.identity==r.identity && !a.blocked) { "Protected / identity changed" }
-        if (!restore) {
+        check(a.identity==r.identity && a.canTarget(currentUser)) { "Identity changed" }
+        if (automatic && !restore) {
             val list=processes.read(false)
-            packages.checkActivity(a,list,automatic,processes.reliable)
-            val active=list.filter { it.uid==a.uid || a.pkg in it.packages }
-            if (automatic) {
-                check(!paused && a.pkg !in cancelling && r.rule.mode.isNotEmpty())
-                if (r.rule.mode=="BACKGROUND") check(active.none { it.importance<=200 })
-            }
-            check(processes.reliable || active.isEmpty()) { "FGS ? • Binder required" }
+            val active=list.filter { it.belongsTo(a.pkg,a.uid) }
+            check(active.isNotEmpty() && !paused && a.pkg !in cancelling && r.rule.mode.isNotEmpty())
+            if (r.rule.mode=="BACKGROUND") check(active.none { it.importance<=200 && it.importance!=125 })
         }
         return a
     }
@@ -65,7 +63,7 @@ class Recovery(val packages:Packages,val processes:Processes,val db:Journal) {
             Thread.sleep(delay)
             val after=packages.fresh(a.pkg)
             val list=processes.read(false)
-            if (after.identity==a.identity && after.stopped && list.none { it.uid==a.uid || a.pkg in it.packages }) return
+            if (after.identity==a.identity && after.stopped && list.none { it.belongsTo(a.pkg,a.uid) }) return
         }
         error("FLAG_STOPPED / PID ?")
     }
@@ -84,7 +82,7 @@ class Recovery(val packages:Packages,val processes:Processes,val db:Journal) {
             if(db.get(pkg)==null) return
         }
         val app=packages.fresh(pkg)
-        check(!app.blocked) { "Protected" }
+        check(app.canTarget(currentUser)) { "Invalid package or user" }
         val r=db.get(pkg)?:Record.create(app,currentUser)
         check(r.identity==app.identity) { "Identity changed" }
         if (action==Action.UNLOCK) {
@@ -126,16 +124,19 @@ class Recovery(val packages:Packages,val processes:Processes,val db:Journal) {
             val failure=runCatching { if (added.isNotEmpty()) rollback(r,added) }.exceptionOrNull()
             db.log(r,label,"${e.message} ${failure?.message.orEmpty()}")
             throw e
-        } finally { packages.dirty=true }
+        } finally {
+            revision++
+            packages.invalidate(pkg)
+        }
     }
     // On reconnect or process restart reconcile interrupted writes without replaying them.
     fun reconcile() {
         for (r in db.records()) {
             val a=runCatching { packages.fresh(r.pkg) }.getOrNull()
-            if (a==null || a.identity!=r.identity || a.blocked) {
+            if (a==null || a.identity!=r.identity || !a.canTarget(currentUser)) {
                 if (r.rule.mode.isNotEmpty()) {
                     r.rule=Rule()
-                    db.log(r,"CONFLICT","Identity / protection changed • auto off")
+                    db.log(r,"CONFLICT","Package identity changed • auto off")
                 }
                 continue
             }
@@ -160,9 +161,9 @@ class Recovery(val packages:Packages,val processes:Processes,val db:Journal) {
         var warning=""
         for (r in records) {
             if (r.pkg in cancelling || r.rule.mode.isEmpty() || paused) continue
-            val active=list.filter { it.uid==r.data.getInt("uid") || r.pkg in it.packages }
-            val (next,stop)=Policy.evaluate(r.rule,now,active.isNotEmpty(),active.any { it.importance<=200 },
-                active.any { it.fgs || it.importance<=0 || it.packages.size>1 })
+            val active=list.filter { it.belongsTo(r.pkg,r.data.getInt("uid")) }
+            val (next,stop)=Policy.evaluate(r.rule,now,active.isNotEmpty(),active.any { it.importance<=200 && it.importance!=125 },
+                active.any { it.importance<=0 })
             if (next!=r.rule) { r.rule=next; db.save(r) }
             if (stop) runCatching { act(r.pkg,Action.STOP,automatic=true) }.onFailure {
                 warning="${r.pkg} • ${it.message}"
