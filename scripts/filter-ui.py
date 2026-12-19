@@ -50,12 +50,12 @@ assert reset['Ứng dụng hệ thống'].get('checked')=='false'
 tap(reset['Áp dụng'])
 home=capture('default',['vn.probe','Dừng'])
 # Check the actual confirmation target before allowing a write.
-tap(home['vn.probe'])
+tap(home['Task Manager Probe'])
 detail=capture('detail',['Dừng một lần'])
 tap(detail['Dừng một lần'])
 confirm=capture('confirm',['Dừng một lần'])
 assert any(s.endswith('\nvn.probe') and 'User 0 • 1' in s for s in confirm)
-assert confirm['Dừng một lần'].get('clickable')=='true'
-tap(confirm['Dừng một lần'])
+button=next(n for s,n in confirm.items() if s.casefold()=='dừng một lần' and n.get('clickable')=='true')
+tap(button)
 after=capture('after-stop',['Task Manager','Lọc'])
 assert 'vn.probe' not in after

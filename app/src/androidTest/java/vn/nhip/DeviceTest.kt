@@ -29,9 +29,31 @@ class DeviceTest {
     }
     @Test fun lifecycle() {
         check(shell("getprop ro.kernel.qemu").trim()=="1")
-        ins.startActivitySync(Intent(app,Main::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val main=ins.startActivitySync(Intent(app,Main::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as Main
         waitUntil { app.remote.link==Link.READY && app.processes.reliable }
         trace(app.remote.capabilities)
+        fun spinning():Boolean {
+            var value=false
+            ins.runOnMainSync { value=main.pull.isRefreshing }
+            return value
+        }
+        // Hold the reader so the spinner must remain visible until the scan can finish.
+        runBlocking {
+            app.mutex.withLock {
+                val xy=IntArray(2)
+                var height=0
+                ins.runOnMainSync {
+                    main.pull.getLocationOnScreen(xy)
+                    xy[0]+=main.pull.width/2
+                    height=main.pull.height
+                }
+                shell("input swipe ${xy[0]} ${xy[1]+height/8} ${xy[0]} ${xy[1]+height*7/8} 480")
+                Thread.sleep(750)
+                assertTrue("pull must keep spinning during scan",spinning())
+            }
+        }
+        waitUntil { !spinning() && app.screen.value.rows.isNotEmpty() }
+        trace("pull to refresh gesture and spinner OK")
         runBlocking {
             app.mutex.withLock {
                 start()

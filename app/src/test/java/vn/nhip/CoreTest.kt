@@ -57,7 +57,7 @@ class CoreTest {
         assertEquals(Facet.defaults,Facet.load(null))
     }
     @Test fun fallbackMemory() {
-        val partial=Row(a,listOf(proc.copy(rss=2048),proc.copy(pid=48)))
+        val partial=Row(a,listOf(proc.copy(rss=2048),proc.copy(pid=48,name="other")))
         assertEquals(2048L,partial.rss)
         assertTrue(partial.partialRss)
         assertNull(Row(a,listOf(proc)).rss)

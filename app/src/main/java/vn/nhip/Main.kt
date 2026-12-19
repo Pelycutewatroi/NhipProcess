@@ -17,6 +17,7 @@ import androidx.core.view.*
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.*
 import androidx.recyclerview.widget.*
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -37,6 +38,9 @@ class Main:AppCompatActivity() {
     private lateinit var batch:TextView
     private lateinit var select:TextView
     private lateinit var list:RecyclerView
+    lateinit var pull:SwipeRefreshLayout
+        private set
+    private var reloadJob:Job?=null
     private var tab=0
     var multi=false
     private var query=""
@@ -151,6 +155,7 @@ class Main:AppCompatActivity() {
     private fun page(index:Int) {
         tab=index;app.history=index==1;app.wake()
         renderJob?.cancel()
+        reloadJob?.cancel()
         if(::list.isInitialized) list.adapter=null
         content.removeAllViews()
         query="";multi=false;adapter.selected.clear();order=emptyMap()
@@ -187,14 +192,40 @@ class Main:AppCompatActivity() {
             }
             updateBatch()
             content.addView(HorizontalScrollView(this).apply { addView(tools);isHorizontalScrollBarEnabled=false })
-            content.addView(empty)
             list=RecyclerView(this).also {
                 it.layoutManager=LinearLayoutManager(this)
                 it.adapter=adapter
                 (it.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations=false
                 it.itemAnimator?.apply { addDuration=180;removeDuration=180;moveDuration=180 }
             }
-            content.addView(list,LinearLayout.LayoutParams(-1,0,1f))
+            pull=SwipeRefreshLayout(this).apply {
+                setColorSchemeColors(Color.rgb(0,126,110))
+                addView(FrameLayout(this@Main).apply {
+                    addView(list)
+                    addView(empty,FrameLayout.LayoutParams(-1,-2,Gravity.TOP))
+                })
+                setOnChildScrollUpCallback { _,_ -> list.canScrollVertically(-1) }
+                setOnRefreshListener {
+                    reloadJob=lifecycleScope.launch {
+                        val started=SystemClock.elapsedRealtime()
+                        try {
+                            withContext(Dispatchers.IO) {
+                                app.mutex.withLock {
+                                    app.packages.dirty=true
+                                    app.refreshAfterChange()
+                                }
+                            }
+                            order=emptyMap()
+                            render(app.screen.value)
+                            // Make a fast refresh visible without delaying the updated rows.
+                            delay(400L-(SystemClock.elapsedRealtime()-started))
+                        } finally {
+                            isRefreshing=false
+                        }
+                    }
+                }
+            }
+            content.addView(pull,LinearLayout.LayoutParams(-1,0,1f))
         } else {
             val box=column().apply { setPadding(dp(16),dp(4),dp(16),dp(24)) }
             content.addView(ScrollView(this).apply { addView(box) })
