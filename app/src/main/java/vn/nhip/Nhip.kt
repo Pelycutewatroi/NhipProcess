@@ -1,0 +1,139 @@
+package vn.nhip
+
+import android.app.*
+import android.content.*
+import android.os.*
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import rikka.shizuku.Shizuku
+
+data class Screen(val rows:List<Row> = emptyList(),val ram:String="—",val error:String="",
+                  val period:Int=0,val watching:Boolean=false,val locks:Int=0,val history:String="")
+
+class Nhip:Application() {
+    val prefs by lazy { getSharedPreferences("preferences",MODE_PRIVATE) }
+    fun t(vi:String,en:String)=if (prefs.getBoolean("en",false)) en else vi
+    val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
+    val mutex=Mutex()
+    val screen=MutableStateFlow(Screen())
+    private val events=Channel<Unit>(Channel.CONFLATED)
+    fun wake() { events.trySend(Unit) }
+    val remote by lazy { Remote(this,::wake) }
+    val packages by lazy { Packages(this) }
+    val processes by lazy { Processes(remote) }
+    val db by lazy { Journal(this) }
+    val recovery by lazy { Recovery(packages,processes,db) }
+    @Volatile var visible=false
+    @Volatile var monitoring=false
+    @Volatile var history=false
+    @Volatile var denied=false
+    @Volatile var warning=""
+    private var lastSet=emptySet<Int>()
+    private var stable=0
+    override fun onCreate() {
+        super.onCreate()
+        Shizuku.addBinderReceivedListenerSticky { denied=false; wake() }
+        Shizuku.addBinderDeadListener { remote.invalidate(); wake() }
+        Shizuku.addRequestPermissionResultListener { _, result -> denied=result!=0; wake() }
+        val filter=IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED); addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED); addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
+        ContextCompat.registerReceiver(this,object:BroadcastReceiver() {
+            override fun onReceive(context:Context,intent:Intent) { packages.dirty=true; wake() }
+        },filter,ContextCompat.RECEIVER_NOT_EXPORTED)
+        scope.launch {
+            recovery.paused=prefs.getBoolean("pause",false)
+            remote.useRish=prefs.getBoolean("rish",false)
+            for (signal in events) {
+                delay(200)
+                val seconds=try { mutex.withLock { refresh() } } catch(e:Exception) {
+                    if(e is CancellationException) throw e
+                    screen.value=screen.value.copy(error=e.message?:e.javaClass.simpleName,watching=false)
+                    if(visible || monitoring) 15 else 0
+                }
+                if(seconds>0) {
+                    withTimeoutOrNull(seconds*1000L) { events.receive() }
+                    wake()
+                }
+            }
+        }
+    }
+    private fun refresh():Int {
+        val records=db.records()
+        val auto=records.filter { it.rule.mode.isNotEmpty() }
+        val needed=auto.isNotEmpty() && !recovery.paused && !remote.useRish
+        if (needed && visible && !monitoring) {
+            runCatching { startForegroundService(Intent(this,Monitor::class.java)) }.onFailure { warning=it.toString() }
+        } else if (!needed && monitoring) stopService(Intent(this,Monitor::class.java))
+        if (!visible && (!monitoring || !needed)) {
+            remote.close()
+            screen.value=Screen()
+            return 0
+        }
+        var error=""
+        val items=runCatching {
+            remote.connect()
+            if (remote.link==Link.READY) {
+                val ids=if (needed && !prefs.getBoolean("poll",false)) auto.map { it.data.getInt("uid") }.sorted() else emptyList()
+                remote.watch(ids)
+                processes.read(visible)
+            } else emptyList()
+        }.getOrElse { error=it.message?:it.javaClass.simpleName; emptyList() }
+        val trusted=remote.link==Link.READY && error.isEmpty() && processes.reliable && !remote.useRish
+        if(needed && monitoring && trusted) {
+            val alert=recovery.tick(auto,items)
+            if (alert.isNotEmpty()) warning=alert
+        }
+        val pids=items.mapTo(hashSetOf()) { it.pid }
+        stable=if(lastSet==pids) stable+1 else 0
+        lastSet=pids
+        val interval=when {
+            visible -> if (stable>=3) 5 else 3
+            !trusted -> 30
+            !getSystemService(PowerManager::class.java).isInteractive -> if(stable>=3) 90 else 30
+            remote.observer && stable>2 -> 15
+            stable>3 -> 12
+            else -> 5
+        }
+        val locks=records.filter { it.locked }.associate { it.pkg to it.summary() }
+        val rows=if(visible) processes.group(packages.all(),items,locks) else emptyList()
+        val mem=ActivityManager.MemoryInfo()
+        getSystemService(ActivityManager::class.java).getMemoryInfo(mem)
+        screen.value=Screen(rows,"${mem.availMem/1048576} / ${mem.totalMem/1048576} MiB",
+            error,interval,needed && monitoring && trusted,locks.size,if(visible && history)db.report() else "")
+        return interval
+    }
+    fun pause(value:Boolean,disable:Boolean=false) {
+        recovery.paused=value
+        scope.launch {
+            mutex.withLock {
+                prefs.edit().putBoolean("pause",value).commit()
+                if (disable) db.records().forEach { recovery.revoke(it.pkg) }
+            }
+            wake()
+        }
+    }
+    fun status():String {
+        val link=when(remote.link) {
+            Link.MISSING -> t("Chưa cài Shizuku","Install Shizuku")
+            Link.OFF -> t("Shizuku chưa chạy","Shizuku offline")
+            Link.ACCESS,Link.DENIED -> if(denied)t("Đã từ chối","Denied") else t("Cấp quyền","Grant access")
+            Link.READY -> "Shizuku ${remote.api} • UID ${remote.uid}"
+            Link.LOST -> t("Mất kết nối","Disconnected")
+            Link.CONNECTING -> t("Đang kết nối","Connecting")
+            Link.INSUFFICIENT -> t("Thiếu quyền","Insufficient access")
+        }
+        return link+" • "+when {
+            recovery.paused -> t("Tạm dừng","Paused")
+            screen.value.watching -> if(remote.observer) "Binder" else "Polling"
+            monitoring -> t("Mất giám sát","Unprotected")
+            else -> t("Không giám sát","Monitor off")
+        }
+    }
+}

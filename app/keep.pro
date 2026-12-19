@@ -1,0 +1,4 @@
+-keep class vn.nhip.Worker { *; }
+-keep class vn.nhip.IWorker** { *; }
+-keep class vn.nhip.IChange** { *; }
+-keep class rikka.shizuku.ShizukuProvider { *; }

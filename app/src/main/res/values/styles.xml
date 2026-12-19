@@ -1,0 +1,7 @@
+<resources>
+    <style name="Nhip" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#00786A</item>
+        <item name="colorSecondary">#416A6A</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+</resources>
