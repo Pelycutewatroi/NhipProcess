@@ -47,6 +47,12 @@ sha256sum Task-Manager.apk
 
 Không cài debug đè lên release vì hai chứng thư khác nhau. Không tải keystore, dữ liệu điện thoại, log thật hoặc tệp recovery lên repo công khai.
 
-## APK ký riêng của bản 1.0.0
+## Task Manager 1.0.1
 
-Tên tệp `Nhip-1.0.0.apk`, 2 557 733 byte. SHA-256 của APK đã ký trong Download là `9f5a8730156bb44c8d69bfb24bf52a4cc4a0c3223a70752a4dd24fe0eef9950c`. Chứng thư SHA-256 `cde5d6368024b3f2776ff8988e006e219b2e097ad5c4f5eca9c9fab20912dd1c`. Artifact release chưa ký có mã băm khác.
+[GitHub Actions của bản 1.0.1](https://github.com/Pelycutewatroi/NhipProcess/actions/runs/50468921661) dùng commit [7cb7df6](https://github.com/Pelycutewatroi/NhipProcess/commit/7cb7df632b81bf4f8a25087941253734f1fcb9e7). Bản này đổi tên trên launcher, tiêu đề, thông báo và tệp khôi phục. Giữ nguyên package `vn.nhip` và chứng thư để cập nhật từ bản release 1.0.0 mà không cần gỡ ứng dụng.
+
+- Tệp bàn giao đã ký là `Task-Manager-1.0.1.apk`.
+- SHA-256 của APK đã ký là `8a7a00fec5a12c52150e0ceb3b99d7f9f04d3e912840bfc6acf71ec0d1246413`.
+- SHA-256 của chứng thư là `cde5d6368024b3f2776ff8988e006e219b2e097ad5c4f5eca9c9fab20912dd1c`.
+
+Các báo cáo benchmark phiên bản 1.0.0 giữ nguyên tên và số liệu tại thời điểm đo.
