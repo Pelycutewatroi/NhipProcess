@@ -11,7 +11,7 @@ class Monitor:Service() {
     private fun notice():Notification {
         fun action(name:String)=PendingIntent.getService(this,0,Intent(this,Monitor::class.java).setAction(name),PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this,"monitor")
-            .setContentTitle("Nhịp • "+app.status())
+            .setContentTitle(getString(R.string.app_name)+" • "+app.status())
             .setContentText(app.warning.ifBlank { app.t("Đang kiểm tra quy tắc","Checking rules") })
             .setSmallIcon(R.drawable.nhip).setOngoing(true).setOnlyAlertOnce(true)
             .setContentIntent(PendingIntent.getActivity(this,0,Intent(this,Main::class.java),PendingIntent.FLAG_IMMUTABLE))
@@ -22,7 +22,7 @@ class Monitor:Service() {
     override fun onCreate() {
         super.onCreate()
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel("monitor","Nhịp",NotificationManager.IMPORTANCE_LOW))
+            NotificationChannel("monitor",getString(R.string.app_name),NotificationManager.IMPORTANCE_LOW))
         startForeground(7,notice())
         app.monitoring=true
         job=app.scope.launch { app.screen.collect { if (app.monitoring) startForeground(7,notice()) } }

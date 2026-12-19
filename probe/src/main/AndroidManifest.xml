@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
-    <application android:label="Nhịp Probe" android:allowBackup="false">
+    <application android:label="Task Manager Probe" android:allowBackup="false">
         <activity android:name=".Probe" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

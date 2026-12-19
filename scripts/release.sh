@@ -21,6 +21,7 @@ sleep 10
 adb shell uiautomator dump /data/local/tmp/home.xml
 adb pull /data/local/tmp/home.xml evidence/release.xml
 adb exec-out screencap -p > evidence/release.png
+grep -q 'text="Task Manager"' evidence/release.xml
 grep -q 'UID 2000' evidence/release.xml
 adb shell ps -A -o UID,NAME | grep 'vn.nhip:bridge'
 

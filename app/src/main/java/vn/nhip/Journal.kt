@@ -32,6 +32,7 @@ class Record(val data:JSONObject) {
 }
 
 class Journal(c:Context) {
+    private val appName=c.getString(R.string.app_name)
     private val db=c.getSharedPreferences("journal-v1",Context.MODE_PRIVATE)
     fun get(pkg:String)=db.getString("p:$pkg",null)?.let { Record(JSONObject(it)) }
     fun records()=db.all.keys.filter { it.startsWith("p:") }.mapNotNull { get(it.drop(2)) }
@@ -62,7 +63,7 @@ class Journal(c:Context) {
         }
     }
     fun export():String=buildString {
-        appendLine("# Nhịp • Kiểm tra UID, chữ ký và trạng thái trước khi chạy từng lệnh.")
+        appendLine("# $appName • Kiểm tra UID, chữ ký và trạng thái trước khi chạy từng lệnh.")
         appendLine("# Verify identity and current state. Stop monitoring first. No PendingIntent recovery.")
         appendLine("# adb shell am force-stop --user $currentUser $SELF")
         for (r in records()) {

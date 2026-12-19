@@ -50,6 +50,15 @@ class Nhip:Application() {
             override fun onReceive(context:Context,intent:Intent) { packages.dirty=true; wake() }
         },filter,ContextCompat.RECEIVER_NOT_EXPORTED)
         scope.launch {
+            // Refresh the existing channel name after an update even with monitoring off.
+            val notifications=getSystemService(NotificationManager::class.java)
+            val name=getString(R.string.app_name)
+            notifications.getNotificationChannel("monitor")?.let { channel ->
+                if (channel.name.toString()!=name) {
+                    channel.name=name
+                    notifications.createNotificationChannel(channel)
+                }
+            }
             recovery.paused=prefs.getBoolean("pause",false)
             remote.useRish=prefs.getBoolean("rish",false)
             for (signal in events) {

@@ -77,8 +77,14 @@ class Main:AppCompatActivity() {
             val pad=i.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             v.setPadding(pad.left,pad.top,pad.right,pad.bottom);i
         }
-        status=label(15,true).apply {
-            setPadding(dp(16),dp(12),dp(12),dp(8))
+        val title=label(20,true).apply {
+            setText(R.string.app_name)
+            setPadding(dp(16),dp(8),dp(12),0)
+            setOnClickListener { permission() }
+        }
+        root.addView(title)
+        status=label(14).apply {
+            setPadding(dp(16),0,dp(12),0)
             setOnClickListener { permission() }
             minHeight=dp(48); gravity=Gravity.CENTER_VERTICAL
         }
@@ -184,7 +190,7 @@ class Main:AppCompatActivity() {
         batch.text=t("Thao tác","Apply")+" (${adapter.selected.size})"
     }
     private fun render(s:Screen) {
-        status.text="Nhịp   /   "+app.status()+if(s.error.isBlank())"" else "\n⚠ "+s.error.take(140)
+        status.text=app.status()+if(s.error.isBlank())"" else "\n⚠ "+s.error.take(140)
         if(tab==2) { summary.text=s.history.ifBlank { t("Chưa có thao tác","No actions") };return }
         if(tab==3) { summary.text="${app.processes.diagnostics} • ${s.period}s\n${app.remote.capabilities}\n${app.warning}";return }
         val q=query
@@ -332,7 +338,7 @@ class Main:AppCompatActivity() {
         item(t("Tạm dừng giám sát","Pause monitoring")) { app.pause(true) }
         item(t("Tiếp tục giám sát","Resume monitoring")) { app.pause(false) }
         item(t("Tắt tất cả quy tắc tự động","Stop all automatic rules")) { allOff() }
-        item(t("Xuất sao lưu và lệnh ADB / Rish","Export backup and ADB / Rish commands")) { export.launch("Nhip-recovery.txt") }
+        item(t("Xuất sao lưu và lệnh ADB / Rish","Export backup and ADB / Rish commands")) { export.launch("${getString(R.string.app_name)}-recovery.txt") }
         item(t("Nhập cặp Rish chính thức","Import official Rish pair")) { importer.launch(arrayOf("*/*")) }
         item(t("Kiểm tra Rish • id -u","Test Rish • id -u")) { work { app.remote.rish.verify() } }
         item(t("Chọn backend","Backend")) {
