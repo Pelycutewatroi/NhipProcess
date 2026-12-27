@@ -122,7 +122,7 @@ class Main:AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
-                    multi -> setMulti(false)
+                    multi -> selectMode(false)
                     tab!=0 -> page(0)
                     view!=ViewMode.RUNNING -> show(ViewMode.RUNNING)
                     else -> { isEnabled=false;onBackPressedDispatcher.onBackPressed();isEnabled=true }
@@ -193,7 +193,7 @@ class Main:AppCompatActivity() {
             setIconResource(R.drawable.ic_sort)
             setOnClickListener { dropMenu(this,sorts(),sort) { sort=it;order=emptyMap();render(app.screen.value);list.scheduleLayoutAnimation() } }
         })
-        select=button(t("Chọn","Select")) { setMulti(!multi) }.apply { setIconResource(R.drawable.ic_select) }
+        select=button(t("Chọn","Select")) { selectMode(!multi) }.apply { setIconResource(R.drawable.ic_select) }
         tool(select)
         val more=button("") {}.apply {
             setIconResource(R.drawable.ic_more)
@@ -304,7 +304,7 @@ class Main:AppCompatActivity() {
         val direction=if(index>tab) 1 else -1
         val old=pages[tab]
         val next=pages[index]
-        if(multi) setMulti(false)
+        if(multi) selectMode(false)
         tab=index;app.history=index==1;app.wake()
         currentFocus?.clearFocus()
         nav.select(index)
@@ -329,7 +329,7 @@ class Main:AppCompatActivity() {
         val direction=if(next.ordinal>view.ordinal) 1 else -1
         view=next
         views.select(next.ordinal)
-        if(multi) setMulti(false)
+        if(multi) selectMode(false)
         temporary.clear()
         order=emptyMap()
         filterButton.text=filterCaption()
@@ -342,7 +342,7 @@ class Main:AppCompatActivity() {
         list.scheduleLayoutAnimation()
         render(app.screen.value)
     }
-    private fun setMulti(value:Boolean) {
+    private fun selectMode(value:Boolean) {
         if(multi==value) return
         multi=value
         adapter.selected.clear()
@@ -390,7 +390,7 @@ class Main:AppCompatActivity() {
     private fun refilter() {
         filterButton.text=filterCaption()
         order=emptyMap()
-        if(multi) setMulti(false)
+        if(multi) selectMode(false)
         list.scrollToPosition(0)
         list.scheduleLayoutAnimation()
         render(app.screen.value)
@@ -580,7 +580,7 @@ class Main:AppCompatActivity() {
                 val m=minutes?.text?.toString()?.toIntOrNull()?:10
                 val cancel=action==Action.RESTORE || action==Action.UNLOCK
                 if(cancel) app.recovery.cancelling.addAll(names)
-                setMulti(false)
+                selectMode(false)
                 app.scope.launch {
                     val errors=app.mutex.withLock {
                     val failures=mutableListOf<String>()
