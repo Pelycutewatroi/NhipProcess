@@ -57,6 +57,7 @@ try:
     for night, theme in (('no', 'light'), ('yes', 'dark')):
         adb('shell', 'cmd', 'uimode', 'night', night)
         adb('shell', 'am', 'force-stop', 'vn.nhip')
+        adb('shell', 'am', 'force-stop', 'vn.probe')
         adb('shell', 'am', 'start', '-W', '-n', 'vn.probe/.Probe')
         time.sleep(1)
         adb('shell', 'am', 'start', '-W', '-n', 'vn.nhip/.Main')
@@ -65,6 +66,9 @@ try:
         video = '/sdcard/motion-' + theme + '.mp4'
         recorder = subprocess.Popen(['adb', 'shell', 'screenrecord', '--time-limit', '90', video])
         time.sleep(1.5)
+        tap(at['Task Manager Probe'], 2)
+        shot('open-' + theme + '-detail')
+        back()
         tap(at['Lịch sử'])
         tap(at['Cài đặt'])
         held('lens-' + theme + '-drag', at['Cài đặt'], at['Tiến trình'])
@@ -76,11 +80,8 @@ try:
         back()
         tap(at['Xếp'], 2)
         back()
-        tap(at['Task Manager Probe'], 2)
-        shot('open-' + theme + '-detail')
-        back()
         # After all that travelling the app must still be on the running list.
-        find('Lọc', 'Task Manager Probe')
+        find('Lọc', 'Đang chạy', 'Tiến trình')
         adb('shell', 'pkill', '-INT', 'screenrecord')
         recorder.wait(timeout=40)
         time.sleep(1)

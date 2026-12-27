@@ -78,7 +78,9 @@ assert back['Ứng dụng hệ thống'].get('checked')=='true'
 tap(back['Mặc định'])
 tap(capture('restore-reset',['Áp dụng'])['Áp dụng'])
 time.sleep(9)
-# The probe drops to cached after a while, so bring it back before looking for its row.
+# Android stops the probe's background service after about a minute, and resuming its old activity
+# does not start it again. Restart it so there is a background app to look for.
+adb('shell','am','force-stop','vn.probe')
 adb('shell','am','start','-W','-n','vn.probe/.Probe')
 time.sleep(1)
 adb('shell','am','start','-W','-n','vn.nhip/.Main')
@@ -98,6 +100,7 @@ assert 'vn.probe' not in after
 # Both themes and all three tabs, following the system setting.
 for night,name in (('yes','dark'),('no','light')):
     adb('shell','cmd','uimode','night',night)
+    adb('shell','am','force-stop','vn.probe')
     adb('shell','am','start','-W','-n','vn.probe/.Probe')
     time.sleep(1)
     adb('shell','am','start','-W','-n','vn.nhip/.Main')
