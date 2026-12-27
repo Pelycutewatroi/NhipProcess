@@ -66,6 +66,12 @@ class DeviceTest {
                 shell("am start -W -n vn.nhip/.Main")
                 waitUntil { app.visible }
                 app.refreshAfterChange()
+                // Android needs a moment to demote the probe after another activity takes the screen.
+                for(attempt in 1..10) {
+                    if(app.screen.value.rows.single { it.app.pkg==pkg }.shown(Facet.defaults)) break
+                    Thread.sleep(1000)
+                    app.refreshAfterChange()
+                }
                 val before=app.screen.value.rows.single { it.app.pkg==pkg }
                 assertTrue(before.shown(Facet.defaults))
                 assertTrue((before.rss?:0)>0)
