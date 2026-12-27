@@ -1,13 +1,14 @@
 package vn.nhip
 
 import android.content.*
-import android.graphics.Typeface
+import android.content.res.ColorStateList
 import android.graphics.drawable.Drawable
 import android.util.LruCache
 import android.view.*
 import android.widget.*
 import androidx.core.content.ContextCompat
 import androidx.core.view.setPadding
+import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.recyclerview.widget.*
 import com.google.android.material.button.MaterialButton
 import kotlinx.coroutines.*
@@ -16,11 +17,29 @@ import java.util.Locale
 fun Context.dp(n:Int)=(n*resources.displayMetrics.density).toInt()
 fun Context.label(size:Int=14,bold:Boolean=false)=TextView(this).apply {
     textSize=size.toFloat()
-    if (bold) typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
+    typeface=font(if(bold) R.font.bvp_semibold else R.font.bvp_regular)
+    setTextColor(color(R.color.ink))
+    includeFontPadding=false
 }
-fun Context.button(caption:String,click:()->Unit)=MaterialButton(this,null,
-    com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-    text=caption; isAllCaps=false; setOnClickListener { click() }
+enum class Tone { PLAIN, ACCENT, DANGER, GHOST }
+fun Context.button(caption:String,tone:Tone=Tone.PLAIN,click:()->Unit)=MaterialButton(this).apply {
+    text=caption; isAllCaps=false; letterSpacing=0f
+    typeface=font(R.font.bvp_semibold)
+    textSize=13f
+    val fill=color(when(tone) { Tone.ACCENT -> R.color.accent; Tone.GHOST -> android.R.color.transparent; else -> R.color.surface2 })
+    val ink=color(when(tone) { Tone.ACCENT -> R.color.on_accent; Tone.DANGER -> R.color.danger; Tone.GHOST -> R.color.accent; else -> R.color.ink })
+    backgroundTintList=ColorStateList.valueOf(fill)
+    setTextColor(ink)
+    iconTint=ColorStateList.valueOf(ink)
+    rippleColor=ColorStateList.valueOf(ink and 0x00ffffff or 0x22000000)
+    cornerRadius=dp(16)
+    insetTop=0; insetBottom=0
+    minHeight=dp(48); minimumHeight=dp(48); minWidth=0; minimumWidth=0
+    setPadding(dp(12),dp(6),dp(12),dp(6))
+    iconPadding=dp(6); iconGravity=MaterialButton.ICON_GRAVITY_TEXT_START
+    stateListAnimator=null
+    setOnClickListener { click() }
+    bouncy()
 }
 fun Context.column()=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
 fun LinearLayout.weight(view:View) { addView(view,LinearLayout.LayoutParams(0,-2,1f)) }
@@ -39,27 +58,32 @@ class Rows(val main:Main,val scope:CoroutineScope):androidx.recyclerview.widget.
     val icons=LruCache<String,Drawable.ConstantState>(48)
     private val loader=Dispatchers.IO.limitedParallelism(2)
     inner class Holder(val line:LinearLayout):RecyclerView.ViewHolder(line) {
-        val title=main.label(16,true)
-        val pkg=main.label(12).apply { alpha=.68f }
-        val stats=main.label(12)
+        val title=main.label(15,true)
+        val pkg=main.label(12).apply { setTextColor(main.color(R.color.sub)) }
+        val stats=main.label(12).apply { setLineSpacing(main.dp(2).toFloat(),1f) }
         val icon=ImageView(main)
-        val act=main.label(13,true).apply {
+        val act=main.label(12,true).apply {
             gravity=Gravity.CENTER
-            minHeight=main.dp(48)
-            minWidth=main.dp(48)
-            setTextColor(android.graphics.Color.rgb(0,140,125))
-            setBackgroundResource(android.R.drawable.list_selector_background)
+            minHeight=main.dp(40)
+            minWidth=main.dp(56)
+            setPadding(main.dp(12),0,main.dp(12),0)
+            setTextColor(main.color(R.color.accent))
+            background=main.tappable(main.color(R.color.accent_soft),14)
+            bouncy(.86f)
         }
         var job:Job?=null
         init {
-            line.setPadding(main.dp(12),main.dp(8),main.dp(8),main.dp(8))
-            line.addView(icon,main.dp(40),main.dp(40))
+            line.layoutParams=RecyclerView.LayoutParams(-1,-2).apply { setMargins(main.dp(12),main.dp(4),main.dp(12),main.dp(4)) }
+            line.setPadding(main.dp(12),main.dp(12),main.dp(12),main.dp(12))
+            line.addView(icon,main.dp(42),main.dp(42))
             line.weight(main.column().apply {
-                setPadding(main.dp(10),0,main.dp(4),0)
-                addView(title);addView(pkg);addView(stats)
+                setPadding(main.dp(12),0,main.dp(8),0)
+                addView(title)
+                addView(pkg,LinearLayout.LayoutParams(-1,-2).apply { topMargin=main.dp(3) })
+                addView(stats,LinearLayout.LayoutParams(-1,-2).apply { topMargin=main.dp(5) })
             })
-            act.apply { setPadding(main.dp(10),0,main.dp(10),0); textSize=12f }
-            line.addView(act)
+            line.addView(act,LinearLayout.LayoutParams(-2,-2))
+            line.bouncy(.975f)
         }
         fun bind(row:Row,partial:Boolean) {
             val a=row.app
@@ -99,6 +123,10 @@ class Rows(val main:Main,val scope:CoroutineScope):androidx.recyclerview.widget.
             }
             val multi=main.multi
             val restore=row.lock.isNotEmpty() && (row.processes.isEmpty() || !a.canTarget(currentUser))
+            val picked=multi && a.pkg in selected
+            line.background=main.tappable(main.color(if(picked) R.color.accent_soft else R.color.surface),20,
+                main.color(if(picked) R.color.accent else R.color.stroke))
+            line.isSelected=picked
             act.visibility=if(!a.canTarget(currentUser) && !restore) View.GONE else View.VISIBLE
             act.text=when {
                 multi -> if(a.pkg in selected) "✓" else "○"
@@ -109,15 +137,20 @@ class Rows(val main:Main,val scope:CoroutineScope):androidx.recyclerview.widget.
                 if(!a.canTarget(currentUser) && !restore) return
                 if(!selected.add(a.pkg)) selected.remove(a.pkg)
                 if(bindingAdapterPosition>=0) notifyItemChanged(bindingAdapterPosition,1)
+                icon.scaleX=.7f;icon.scaleY=.7f
+                icon.spring(DynamicAnimation.SCALE_X,1f,500f,.35f);icon.spring(DynamicAnimation.SCALE_Y,1f,500f,.35f)
                 main.updateBatch()
             }
             act.setOnClickListener { if(multi) toggle() else main.confirm(listOf(a.pkg),if(restore)Action.RESTORE else Action.STOP) }
-            line.setOnClickListener { if(multi) toggle() else main.detail(row) }
+            line.setOnClickListener { if(multi) toggle() else main.detail(row,line) }
             line.setOnLongClickListener { main.copyText(a.pkg); true }
         }
     }
     override fun onCreateViewHolder(parent:ViewGroup,type:Int)=Holder(main.horizontal())
     override fun onBindViewHolder(h:Holder,pos:Int)=h.bind(getItem(pos),false)
     override fun onBindViewHolder(h:Holder,pos:Int,payloads:MutableList<Any>)=h.bind(getItem(pos),payloads.isNotEmpty())
-    override fun onViewRecycled(holder:Holder) { holder.job?.cancel() }
+    override fun onViewRecycled(holder:Holder) {
+        holder.job?.cancel()
+        holder.line.scaleX=1f;holder.line.scaleY=1f
+    }
 }
