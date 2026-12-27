@@ -1,11 +1,17 @@
 package vn.nhip
 
 import android.graphics.Rect
+import androidx.dynamicanimation.animation.SpringForce
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.FloatValueHolder
+import android.view.ViewOutlineProvider
+import android.graphics.Shader
+import android.graphics.RenderEffect
+import android.graphics.Outline
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
-import android.view.ViewAnimationUtils
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.AccelerateInterpolator
@@ -19,10 +25,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.dynamicanimation.animation.DynamicAnimation
-import kotlin.math.hypot
 import kotlin.math.max
 
-/** UNFOLD: panel opens out of its button. DROP: menu. GROW: card from a row. POP: centered question. */
+/** UNFOLD: panel morphs out of its button. DROP: menu. GROW: card morphs out of a row. POP: centered question. */
 enum class Enter { UNFOLD, DROP, GROW, POP }
 
 fun View.screenRect():Rect {
@@ -33,7 +38,13 @@ fun View.screenRect():Rect {
 
 class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:View?=null):
     ComponentDialog(host,R.style.Overlay) {
-    private val from=anchor?.takeIf { it.isAttachedToWindow }?.screenRect()
+    private val source=anchor?.takeIf { it.isAttachedToWindow }
+    private val from=source?.screenRect()
+    private var progress=0f
+    private var finished=false
+    private var morph:SpringAnimation?=null
+    private val shape=Rect()
+    private var corner=0f
     private val root=FrameLayout(host)
     private val scrim=View(host).apply { setBackgroundColor(host.color(R.color.scrim)) }
     val card=FrameLayout(host)
@@ -43,6 +54,12 @@ class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:
     fun content(view:View) {
         card.removeAllViews()
         card.addView(view)
+    }
+
+    override fun onDetachedFromWindow() {
+        // The activity may tear the window down mid animation.
+        source?.alpha=1f
+        super.onDetachedFromWindow()
     }
 
     override fun onCreate(savedInstanceState:Bundle?) {
@@ -116,20 +133,12 @@ class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:
         if(closing) return
         card.alpha=1f
         if(!motionOn()) return
+        if(morphs()) { openMorph();return }
         val here=card.screenRect()
         val x=(from?.exactCenterX()?:here.exactCenterX())-here.left
         val y=(from?.exactCenterY()?:here.exactCenterY())-here.top
         when(enter) {
-            Enter.UNFOLD -> {
-                val px=x.coerceIn(0f,card.width.toFloat())
-                val py=y.coerceIn(0f,card.height.toFloat())
-                card.pivotX=px;card.pivotY=py
-                val reach=hypot(max(px,card.width-px),max(py,card.height-py))
-                ViewAnimationUtils.createCircularReveal(card,px.toInt(),py.toInt(),host.dp(24).toFloat(),reach)
-                    .setDuration(420).start()
-                pop(.9f,360f,.6f)
-                stagger()
-            }
+            Enter.UNFOLD,Enter.GROW -> Unit
             Enter.DROP -> {
                 card.pivotX=x.coerceIn(0f,card.width.toFloat())
                 card.pivotY=if(y<0) 0f else card.height.toFloat()
@@ -137,18 +146,6 @@ class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:
                 card.alpha=0f
                 card.animate().alpha(1f).setDuration(90).start()
                 stagger()
-            }
-            Enter.GROW -> {
-                val start=from
-                card.pivotX=card.width/2f;card.pivotY=card.height/2f
-                if(start!=null) {
-                    card.translationY=start.exactCenterY()-here.exactCenterY()
-                    card.scaleY=(start.height().toFloat()/card.height).coerceIn(.12f,1f)
-                    card.scaleX=.96f
-                }
-                card.spring(DynamicAnimation.TRANSLATION_Y,0f,330f,.72f)
-                card.spring(DynamicAnimation.SCALE_X,1f,420f,.55f)
-                card.spring(DynamicAnimation.SCALE_Y,1f,300f,.66f)
             }
             Enter.POP -> {
                 card.pivotX=card.width/2f;card.pivotY=card.height.toFloat()
@@ -161,6 +158,79 @@ class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:
             }
         }
     }
+    private fun morphs()=enter==Enter.UNFOLD || enter==Enter.GROW
+
+    /**
+     * Container morph: the window starts with the size, place and roundness of whatever was tapped
+     * and springs out to its own. Without a source it rises from the bottom edge.
+     */
+    private fun openMorph() {
+        val here=card.screenRect()
+        val start=from?:Rect(here.centerX()-host.dp(80),here.bottom-host.dp(56),here.centerX()+host.dp(80),here.bottom)
+        val width=start.width().coerceIn(host.dp(48),card.width)
+        val height=start.height().coerceIn(host.dp(40),card.height)
+        val dx=start.exactCenterX()-here.exactCenterX()
+        val dy=start.exactCenterY()-here.exactCenterY()
+        val round=minOf(height/2f,host.dp(28).toFloat())
+        val rest=host.dp(28).toFloat()
+        card.outlineProvider=object:ViewOutlineProvider() {
+            override fun getOutline(view:View,outline:Outline) { outline.setRoundRect(shape,corner) }
+        }
+        val holder=FloatValueHolder(0f)
+        morph=SpringAnimation(holder).apply {
+            spring=SpringForce(1000f).setStiffness(260f).setDampingRatio(.74f)
+            minimumVisibleChange=1f
+            addUpdateListener { _,value,_ ->
+                progress=value/1000f
+                val q=progress.coerceIn(0f,1f)
+                val w=width+(card.width-width)*q
+                val h=height+(card.height-height)*q
+                shape.set(((card.width-w)/2).toInt(),((card.height-h)/2).toInt(),
+                    ((card.width+w)/2).toInt(),((card.height+h)/2).toInt())
+                corner=round+(rest-round)*q
+                card.invalidateOutline()
+                // Unclamped position lets the whole window overshoot and settle.
+                card.translationX=dx*(1f-progress)
+                card.translationY=dy*(1f-progress)
+                val grow=1f+maxOf(0f,progress-1f)*.25f
+                card.scaleX=grow;card.scaleY=grow
+                reveal(q)
+                if(closing) {
+                    card.alpha=(q/.35f).coerceIn(0f,1f)
+                    scrim.alpha=q
+                    if(q<=.04f) host.window.decorView.post { finish() }
+                }
+            }
+            addEndListener { _,canceled,_,_ ->
+                if(canceled) return@addEndListener
+                if(closing) finish() else {
+                    card.outlineProvider=ViewOutlineProvider.BACKGROUND
+                    reveal(1f)
+                }
+            }
+        }
+        shape.set((card.width-width)/2,(card.height-height)/2,(card.width+width)/2,(card.height+height)/2)
+        corner=round
+        card.translationX=dx;card.translationY=dy
+        reveal(0f)
+        source?.alpha=0f
+        morph?.animateToFinalPosition(1000f)
+        stagger()
+    }
+
+    /** Content sharpens and settles into place while the window is still opening. */
+    private fun reveal(q:Float) {
+        val content=card.getChildAt(0)?:return
+        val shown=((q-.3f)/.6f).coerceIn(0f,1f)
+        content.alpha=shown
+        content.scaleX=.9f+.1f*shown;content.scaleY=.9f+.1f*shown
+        if(Build.VERSION.SDK_INT>=31) {
+            val blur=(1f-shown)*host.dp(10)
+            content.setRenderEffect(if(blur<.5f) null else
+                RenderEffect.createBlurEffect(blur,blur,Shader.TileMode.CLAMP))
+        }
+    }
+
     private fun pop(start:Float,stiffness:Float,damping:Float) {
         card.scaleX=start;card.scaleY=start
         card.spring(DynamicAnimation.SCALE_X,1f,stiffness,damping)
@@ -183,13 +253,37 @@ class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:
         if(closing) return
         closing=true
         if(!isShowing || !motionOn() || host.isDestroyed) { finish();return }
+        val running=morph
+        if(morphs() && running!=null) {
+            // Fold back into the source, carrying whatever speed the window still has.
+            card.outlineProvider=object:ViewOutlineProvider() {
+                override fun getOutline(view:View,outline:Outline) { outline.setRoundRect(shape,corner) }
+            }
+            running.spring.setStiffness(420f).setDampingRatio(.95f)
+            running.animateToFinalPosition(0f)
+            return
+        }
         scrim.animate().alpha(0f).setDuration(170).start()
-        val scale=when(enter) { Enter.DROP -> .6f; Enter.UNFOLD -> .88f; else -> .9f }
+        val scale=if(enter==Enter.DROP) .6f else .9f
         card.animate().scaleX(scale).scaleY(scale).alpha(0f)
-            .translationY(if(enter==Enter.UNFOLD) host.dp(40).toFloat() else 0f)
+            .translationY(0f)
             .setInterpolator(AccelerateInterpolator()).setDuration(160).withEndAction { finish() }.start()
     }
     private fun finish() {
+        if(finished) return
+        finished=true
+        morph?.cancel()
+        source?.let { view ->
+            if(view.alpha==0f) {
+                view.alpha=1f
+                // The source gives a small squash as the window lands back into it.
+                if(motionOn()) {
+                    view.scaleX=1.08f;view.scaleY=.92f
+                    view.spring(DynamicAnimation.SCALE_X,1f,500f,.4f)
+                    view.spring(DynamicAnimation.SCALE_Y,1f,500f,.4f)
+                }
+            }
+        }
         if(!host.isDestroyed) super.dismiss()
         onClosed?.invoke()
     }

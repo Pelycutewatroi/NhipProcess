@@ -27,6 +27,7 @@ grep -q 'UID 2000' evidence/release.xml
 adb shell ps -A -o UID,NAME | grep 'vn.nhip:bridge'
 
 python3 scripts/measure.py Release 12 > evidence/release.json
+python3 scripts/motion.py
 adb shell pm revoke vn.nhip moe.shizuku.manager.permission.API_V23
 adb shell am start -W -n vn.nhip/.Main
 sleep 6

@@ -13,5 +13,10 @@
     <color name="ok">#5FD39A</color>
     <color name="scrim">#99000000</color>
     <color name="glass">#E8171718</color>
+    <color name="pill">#3A3A3E</color>
+    <color name="rim_top">#40FFFFFF</color>
+    <color name="rim_bottom">#0DFFFFFF</color>
+    <color name="bar_glass">#B31C1C1F</color>
+    <color name="bar_solid">#F21C1C1F</color>
     <bool name="light_bars">false</bool>
 </resources>

@@ -29,6 +29,8 @@ import kotlinx.coroutines.sync.withLock
 import rikka.shizuku.Shizuku
 import java.util.Locale
 
+private const val NAV_SPACE=88
+
 class Main:AppCompatActivity() {
     val app get()=application as Nhip
     private fun t(vi:String,en:String)=app.t(vi,en)
@@ -93,8 +95,10 @@ class Main:AppCompatActivity() {
         filter=Facet.load(prefs.getStringSet("process_filters",null))
         saved=prefs.getStringSet("saved_filters",null)?.let { Facet.load(it) }
         WindowCompat.setDecorFitsSystemWindows(window,false)
-        val root=column().apply { setBackgroundColor(color(R.color.bg)) }
-        ViewCompat.setOnApplyWindowInsetsListener(root) { v,i ->
+        val frame=FrameLayout(this).apply { setBackgroundColor(color(R.color.bg)) }
+        val root=column()
+        frame.addView(root,FrameLayout.LayoutParams(-1,-1))
+        ViewCompat.setOnApplyWindowInsetsListener(frame) { v,i ->
             val pad=i.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             v.setPadding(pad.left,pad.top,pad.right,pad.bottom);i
         }
@@ -110,12 +114,13 @@ class Main:AppCompatActivity() {
         app.history=tab==1
         nav=PillTabs(this,listOf(t("Tiến trình","Processes"),t("Lịch sử","History"),t("Cài đặt","Settings")),
             listOf(R.drawable.ic_tab_processes,R.drawable.ic_tab_history,R.drawable.ic_tab_settings),tab) { page(it) }
-        root.addView(nav,LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(12),dp(6),dp(12),dp(8)) })
-        setContentView(root)
+        nav.backdrop=content
+        frame.addView(nav,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM).apply { setMargins(dp(8),0,dp(8),dp(2)) })
+        setContentView(frame)
         val light=resources.getBoolean(R.bool.light_bars)
         window.statusBarColor=color(android.R.color.transparent)
         window.navigationBarColor=color(R.color.bg)
-        WindowCompat.getInsetsController(window,root).apply {
+        WindowCompat.getInsetsController(window,frame).apply {
             isAppearanceLightStatusBars=light
             isAppearanceLightNavigationBars=light
         }
@@ -180,7 +185,7 @@ class Main:AppCompatActivity() {
         views=PillTabs(this,listOf(t("Đang chạy","Running"),t("Đã dừng","Stopped"),t("Quy tắc","Rules")),null) {
             show(ViewMode.entries[it])
         }
-        page.addView(views,LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(12),0,dp(12),dp(8)) })
+        page.addView(views,LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(6),-dp(6),dp(6),dp(2)) })
         val tools=horizontal().apply { setPadding(dp(12),0,dp(12),dp(6)) }
         fun tool(button:MaterialButton,last:Boolean=false) {
             tools.addView(button,LinearLayout.LayoutParams(0,-2,1f).apply { if(!last) rightMargin=dp(8) })
@@ -222,7 +227,7 @@ class Main:AppCompatActivity() {
             it.layoutManager=LinearLayoutManager(this)
             it.adapter=adapter
             it.clipToPadding=false
-            it.setPadding(0,0,0,dp(8))
+            it.setPadding(0,0,0,dp(NAV_SPACE))
             (it.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations=false
             it.itemAnimator?.apply { addDuration=220;removeDuration=160;moveDuration=280 }
             it.layoutAnimation=LayoutAnimationController(AnimationSet(true).apply {
@@ -263,7 +268,7 @@ class Main:AppCompatActivity() {
         page.addView(pull,LinearLayout.LayoutParams(-1,0,1f))
         batch=button("",Tone.ACCENT) { actionPicker() }
         selectionBar=horizontal().apply {
-            setPadding(dp(12),dp(8),dp(12),dp(2))
+            setPadding(dp(12),dp(8),dp(12),dp(NAV_SPACE))
             weight(button(t("Chọn tất cả","Select all")) { selectAll() })
             addView(View(this@Main),dp(8),1)
             weight(batch)
@@ -288,13 +293,13 @@ class Main:AppCompatActivity() {
         return card
     }
     private fun historyPage():View {
-        val box=column().apply { setPadding(dp(12),0,dp(12),dp(16)) }
+        val box=column().apply { setPadding(dp(12),0,dp(12),dp(NAV_SPACE)) }
         history=label(13).apply { setTextIsSelectable(true);setLineSpacing(dp(4).toFloat(),1f);setPadding(dp(4),0,dp(4),dp(8)) }
         section(box,t("Lịch sử thao tác","Action history")).addView(history)
         return scrolling(box)
     }
     private fun settingsPage():View {
-        val box=column().apply { setPadding(dp(12),0,dp(12),dp(16)) }
+        val box=column().apply { setPadding(dp(12),0,dp(12),dp(NAV_SPACE)) }
         settings(box)
         return scrolling(box)
     }
@@ -345,6 +350,8 @@ class Main:AppCompatActivity() {
     private fun selectMode(value:Boolean) {
         if(multi==value) return
         multi=value
+        // The selection buttons take over the space kept clear for the tab bar.
+        list.setPadding(0,0,0,dp(if(value) 8 else NAV_SPACE))
         adapter.selected.clear()
         updateBatch()
         adapter.notifyItemRangeChanged(0,adapter.itemCount,1)
