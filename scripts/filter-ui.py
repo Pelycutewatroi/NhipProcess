@@ -78,6 +78,11 @@ assert back['Ứng dụng hệ thống'].get('checked')=='true'
 tap(back['Mặc định'])
 tap(capture('restore-reset',['Áp dụng'])['Áp dụng'])
 time.sleep(9)
+# The probe drops to cached after a while, so bring it back before looking for its row.
+adb('shell','am','start','-W','-n','vn.probe/.Probe')
+time.sleep(1)
+adb('shell','am','start','-W','-n','vn.nhip/.Main')
+time.sleep(4)
 home=capture('default-again',['vn.probe','Dừng'])
 # Check the actual confirmation target before allowing a write.
 tap(home['Task Manager Probe'])

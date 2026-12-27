@@ -89,8 +89,6 @@ class PillTabs(context:Context,labels:List<String>,icons:List<Int>?,selectedAtSt
                 minHeight=context.dp(if(icons==null) 40 else 56)
                 isClickable=true
                 isFocusable=true
-                elevation=context.dp(2).toFloat()
-                outlineProvider=null
                 if(icons!=null) {
                     setPadding(0,context.dp(7),0,context.dp(6))
                     setCompoundDrawablesRelativeWithIntrinsicBounds(0,icons[index],0,0)
@@ -101,6 +99,9 @@ class PillTabs(context:Context,labels:List<String>,icons:List<Int>?,selectedAtSt
             items.add(item)
             row.addView(item,LinearLayout.LayoutParams(0,LayoutParams.WRAP_CONTENT,1f))
         }
+        // The row must sit above the raised pill, or the selected label disappears behind it.
+        row.elevation=context.dp(2).toFloat()
+        row.outlineProvider=null
         addView(row,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT))
         row.addOnLayoutChangeListener { _,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom ->
             if(right-left!=oldRight-oldLeft || bottom-top!=oldBottom-oldTop) post {
