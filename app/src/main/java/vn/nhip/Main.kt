@@ -60,6 +60,7 @@ class Main:AppCompatActivity() {
     private var view=ViewMode.RUNNING
     private val temporary=HashMap<ViewMode,Set<Facet>>()
     private lateinit var empty:TextView
+    private var rowAnimator:RecyclerView.ItemAnimator?=null
     private lateinit var filterButton:MaterialButton
     private var sort=0
     private var order=emptyMap<String,Int>()
@@ -230,6 +231,7 @@ class Main:AppCompatActivity() {
             it.setPadding(0,0,0,dp(NAV_SPACE))
             (it.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations=false
             it.itemAnimator?.apply { addDuration=220;removeDuration=160;moveDuration=280 }
+            rowAnimator=it.itemAnimator
             it.layoutAnimation=LayoutAnimationController(AnimationSet(true).apply {
                 addAnimation(TranslateAnimation(0f,0f,dp(28).toFloat(),0f))
                 addAnimation(AlphaAnimation(0f,1f))
@@ -316,14 +318,18 @@ class Main:AppCompatActivity() {
         pages.forEach { it.animate().cancel();if(it!==old && it!==next) it.isVisible=false }
         next.isVisible=true
         if(motionOn()) {
-            next.translationX=direction*content.width*.3f
+            // Fade through: the old page is gone before the new one shows, so they never overlap.
+            next.translationX=direction*dp(28).toFloat()
+            next.scaleX=.93f;next.scaleY=.93f
             next.alpha=0f
-            next.spring(DynamicAnimation.TRANSLATION_X,0f,360f,.72f)
-            next.animate().alpha(1f).setDuration(200).start()
-            old.animate().translationX(-direction*content.width*.22f).alpha(0f).setDuration(160)
+            next.spring(DynamicAnimation.TRANSLATION_X,0f,340f,.66f)
+            next.spring(DynamicAnimation.SCALE_X,1f,340f,.58f)
+            next.spring(DynamicAnimation.SCALE_Y,1f,340f,.58f)
+            next.animate().alpha(1f).setStartDelay(80).setDuration(180).start()
+            old.animate().alpha(0f).scaleX(.97f).scaleY(.97f).setStartDelay(0).setDuration(80)
                 .withEndAction { if(pages[tab]!==old) old.isVisible=false }.start()
         } else {
-            next.translationX=0f;next.alpha=1f;old.isVisible=false
+            next.translationX=0f;next.scaleX=1f;next.scaleY=1f;next.alpha=1f;old.isVisible=false
         }
         render(app.screen.value)
     }
@@ -338,7 +344,10 @@ class Main:AppCompatActivity() {
         temporary.clear()
         order=emptyMap()
         filterButton.text=filterCaption()
-        adapter.submitList(emptyList())
+        // Drop the old rows at once; a fading row would sit on top of the next view's content.
+        list.itemAnimator=null
+        adapter.submitList(null)
+        empty.isVisible=false
         list.scrollToPosition(0)
         if(motionOn()) {
             pull.translationX=direction*dp(64).toFloat()
@@ -466,7 +475,13 @@ class Main:AppCompatActivity() {
                 else -> t("Kết quả","Results")
             }
             summary.text="$caption ${rows.size}  •  "+t("Quy tắc","Rules")+" ${s.locks}  •  ${s.period}s"
+            val appearing=rows.isEmpty() && !empty.isVisible
             empty.isVisible=rows.isEmpty()
+            if(appearing && motionOn()) {
+                empty.alpha=0f;empty.translationY=dp(24).toFloat()
+                empty.animate().alpha(1f).setDuration(200).start()
+                empty.spring(DynamicAnimation.TRANSLATION_Y,0f,320f,.5f)
+            }
             if(rows.isEmpty()) empty.text=when {
                 app.remote.link!=Link.READY -> t("Chạm trạng thái Shizuku để kết nối.","Tap the Shizuku status to connect.")
                 s.error.isNotBlank() -> t("Không đọc được tiến trình.","Process list unavailable.")
@@ -479,7 +494,8 @@ class Main:AppCompatActivity() {
             }
             if(multi && adapter.selected.retainAll(rows.mapTo(hashSetOf()) { it.app.pkg })) updateBatch()
             val first=adapter.itemCount==0 && rows.isNotEmpty()
-            adapter.submitList(rows)
+            // Posted so the animator returns only after this list has been laid out.
+            adapter.submitList(rows) { list.post { if(list.itemAnimator==null) list.itemAnimator=rowAnimator } }
             if(first) list.scheduleLayoutAnimation()
         }
     }

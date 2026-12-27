@@ -64,9 +64,12 @@ private class Lens {
             float depth=clamp(-d/(r*0.7),0.0,1.0);
             float bend=pow(1.0-depth,2.4)*lift;
             float2 src=center+p/(1.0+0.15*lift)+n*bend*12.0*dp;
-            float2 split=n*bend*2.6*dp;
+            float2 split=n*bend*1.2*dp;
             half4 g=content.eval(src);
-            half4 c=half4(content.eval(src+split).r,g.g,content.eval(src-split).b,g.a);
+            half4 ahead=content.eval(src+split);
+            half4 behind=content.eval(src-split);
+            float solid=step(0.98,min(g.a,min(ahead.a,behind.a)));
+            half4 c=half4(mix(g.r,ahead.r,solid),g.g,mix(g.b,behind.b,solid),g.a);
             float veil=0.05*lift;
             c=c*(1.0-veil)+half4(veil);
             float rim=smoothstep(2.2*dp,0.0,-d);
@@ -200,7 +203,7 @@ class PillTabs(context:Context,labels:List<String>,icons:List<Int>?,selectedAtSt
             val half=cell/2f*stretchX()
             val tall=row.height/2f*stretchY()
             pillBox.set(centerX()-half,centerY()-tall,centerX()+half,centerY()+tall)
-            pillFill.alpha=(255*(.25f+.75f*rest)).roundToInt()
+            pillFill.alpha=(255*(.1f+.9f*rest)).roundToInt()
             pillRim.alpha=(255*rest).roundToInt()
             canvas.drawRoundRect(pillBox,tall,tall,pillFill)
             canvas.drawRoundRect(pillBox,tall,tall,pillRim)
