@@ -190,6 +190,14 @@ class Remote(private val c:Context,private val event:()->Unit):Backend {
             }
         }
     }
+    // Direct monitoring drops the worker; shell commands bring it back. Only call inside bounded.
+    private fun worker():IWorker {
+        service?.let { return it }
+        latch=CountDownLatch(1)
+        Shizuku.bindUserService(args,connection)
+        check(latch.await(6,TimeUnit.SECONDS)) { "Worker ?" }
+        return checkNotNull(service) { "Worker ?" }
+    }
     override fun run(verb:String,pkg:String,arg:String):ResultLine {
         check(Shizuku.pingBinder() && uid==2000 && c.checkSelfPermission("moe.shizuku.manager.permission.API_V23")==PackageManager.PERMISSION_GRANTED)
         return bounded {
@@ -197,7 +205,7 @@ class Remote(private val c:Context,private val event:()->Unit):Backend {
             if(d!=null && verb=="stop") { d.stop(pkg);ResultLine("","Direct") }
             else if (useRish) rish.run(verb,pkg,arg)
             else {
-                val b=checkNotNull(service).call(verb,pkg,currentUser,arg)
+                val b=worker().call(verb,pkg,currentUser,arg)
                 ResultLine(b.getString("o")!!,b.getString("e")!!,b.getInt("c"))
             }
         }
