@@ -5,8 +5,6 @@ import androidx.dynamicanimation.animation.SpringForce
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.FloatValueHolder
 import android.view.ViewOutlineProvider
-import android.graphics.Shader
-import android.graphics.RenderEffect
 import android.graphics.Outline
 import android.os.Build
 import android.os.Bundle
@@ -50,6 +48,8 @@ class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:
     val card=FrameLayout(host)
     private var closing=false
     var onClosed:(()->Unit)?=null
+    /** Runs once the window has settled, for work that would stall the opening. */
+    var onOpened:(()->Unit)?=null
 
     fun content(view:View) {
         card.removeAllViews()
@@ -92,6 +92,8 @@ class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:
             }
             // Frosted background where the device supports it; the scrim alone otherwise.
             if(Build.VERSION.SDK_INT>=31 && host.windowManager.isCrossWindowBlurEnabled) {
+                // Thinner glass where the blur behind it keeps text readable.
+                card.background=host.rounded(host.color(R.color.glass_blur),if(enter==Enter.DROP) 20 else 28,host.color(R.color.stroke))
                 w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 w.attributes=w.attributes.apply { blurBehindRadius=host.dp(20) }
             }
@@ -107,8 +109,8 @@ class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:
         })
         card.alpha=0f
         card.post {
-            if(enter==Enter.DROP) place(screen.widthPixels,screen.heightPixels)
-            card.post { animateIn() }
+            if(enter==Enter.DROP) { place(screen.widthPixels,screen.heightPixels);card.post { animateIn() } }
+            else animateIn()
         }
         scrim.alpha=0f
         scrim.animate().alpha(1f).setDuration(220).start()
@@ -132,7 +134,7 @@ class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:
     private fun animateIn() {
         if(closing) return
         card.alpha=1f
-        if(!motionOn()) return
+        if(!motionOn()) { opened();return }
         if(morphs()) { openMorph();return }
         val here=card.screenRect()
         val x=(from?.exactCenterX()?:here.exactCenterX())-here.left
@@ -146,6 +148,7 @@ class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:
                 card.alpha=0f
                 card.animate().alpha(1f).setDuration(90).start()
                 stagger()
+                opened()
             }
             Enter.POP -> {
                 card.pivotX=card.width/2f;card.pivotY=card.height.toFloat()
@@ -155,8 +158,14 @@ class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:
                 card.spring(DynamicAnimation.ROTATION_X,0f,300f,.45f)
                 card.spring(DynamicAnimation.TRANSLATION_Y,0f,340f,.55f)
                 pop(.82f,420f,.48f)
+                opened()
             }
         }
+    }
+    private fun opened() { onOpened?.also { onOpened=null }?.invoke() }
+    /** Draw the content once into a texture while it moves instead of on every frame. */
+    private fun cache(on:Boolean) {
+        card.getChildAt(0)?.setLayerType(if(on) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE,null)
     }
     private fun morphs()=enter==Enter.UNFOLD || enter==Enter.GROW
 
@@ -206,6 +215,8 @@ class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:
                 if(closing) finish() else {
                     card.outlineProvider=ViewOutlineProvider.BACKGROUND
                     reveal(1f)
+                    cache(false)
+                    opened()
                 }
             }
         }
@@ -214,21 +225,16 @@ class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:
         card.translationX=dx;card.translationY=dy
         reveal(0f)
         source?.alpha=0f
+        cache(true)
         morph?.animateToFinalPosition(1000f)
-        stagger()
     }
 
-    /** Content sharpens and settles into place while the window is still opening. */
+    /** Content fades and settles into place while the window is still opening. */
     private fun reveal(q:Float) {
         val content=card.getChildAt(0)?:return
-        val shown=((q-.3f)/.6f).coerceIn(0f,1f)
+        val shown=((q-.15f)/.6f).coerceIn(0f,1f)
         content.alpha=shown
         content.scaleX=.9f+.1f*shown;content.scaleY=.9f+.1f*shown
-        if(Build.VERSION.SDK_INT>=31) {
-            val blur=(1f-shown)*host.dp(10)
-            content.setRenderEffect(if(blur<.5f) null else
-                RenderEffect.createBlurEffect(blur,blur,Shader.TileMode.CLAMP))
-        }
     }
 
     private fun pop(start:Float,stiffness:Float,damping:Float) {
@@ -259,6 +265,7 @@ class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:
             card.outlineProvider=object:ViewOutlineProvider() {
                 override fun getOutline(view:View,outline:Outline) { outline.setRoundRect(shape,corner) }
             }
+            cache(true)
             running.spring.setStiffness(420f).setDampingRatio(.95f)
             running.animateToFinalPosition(0f)
             return

@@ -56,7 +56,7 @@ fun Main.showFilters(anchor:View,initial:Set<Facet>,query:String,view:ViewMode,s
         LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(10) })
     val names=app.t("Loại ứng dụng|Hoạt động|Trạng thái gói|Buộc dừng|Số tiến trình|UID|Tiến trình cô lập|Quy tắc|RAM · RSS|CPU · một lõi",
         "App type|Activity|Package state|Force stop|Process count|UID|Isolated processes|Rules|RAM · RSS|CPU · one core").split('|')
-    for((id,items) in Facet.entries.groupBy { it.group }) {
+    fun addGroup(id:Int,items:List<Facet>) {
         val group=column().apply {
             setPadding(dp(14),dp(4),dp(10),dp(6))
             background=rounded(color(R.color.surface),20,color(R.color.stroke))
@@ -89,6 +89,10 @@ fun Main.showFilters(anchor:View,initial:Set<Facet>,query:String,view:ViewMode,s
         }
         body.addView(group,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(10) })
     }
+    // Only what fits the screen is built before opening; the rest follows once the window has landed.
+    val groups=Facet.entries.groupBy { it.group }.entries.toList()
+    groups.take(2).forEach { addGroup(it.key,it.value) }
+    overlay.onOpened={ groups.drop(2).forEach { addGroup(it.key,it.value) } }
     footer.weight(button(app.t("Mặc định","Reset")) { setChoices(view.preset(Facet.defaults)); scroll.scrollTo(0,0) })
     footer.addView(View(this),dp(10),1)
     footer.weight(button(app.t("Áp dụng","Apply"),Tone.ACCENT) { commit(choices.toSet());overlay.dismiss() })

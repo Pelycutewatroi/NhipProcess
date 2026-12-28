@@ -18,5 +18,12 @@
     <color name="rim_bottom">#0DFFFFFF</color>
     <color name="bar_glass">#B31C1C1F</color>
     <color name="bar_solid">#F21C1C1F</color>
+    <color name="glass_fill">#1CFFFFFF</color>
+    <color name="sheen">#1CFFFFFF</color>
+    <color name="shade">#18000000</color>
+    <color name="edge_top">#5CFFFFFF</color>
+    <color name="edge_side">#12FFFFFF</color>
+    <color name="edge_bottom">#24FFFFFF</color>
+    <color name="glass_blur">#CC18181A</color>
     <bool name="light_bars">false</bool>
 </resources>

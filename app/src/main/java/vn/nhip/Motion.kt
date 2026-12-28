@@ -1,5 +1,11 @@
 package vn.nhip
 
+import android.graphics.ColorFilter
+import android.graphics.LinearGradient
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.Shader
+import android.graphics.drawable.Drawable
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
@@ -59,6 +65,45 @@ fun Context.rounded(fill:Int,radius:Int,stroke:Int=0)=GradientDrawable().apply {
 fun Context.tappable(fill:Int,radius:Int,stroke:Int=0)=RippleDrawable(
     ColorStateList.valueOf(color(R.color.ink) and 0x00ffffff or 0x1f000000),
     rounded(fill,radius,stroke),rounded(-1,radius))
+
+/** Frosted glass: a translucent body, a sheen from above and a rim that catches the light. */
+class Frosted(context:Context,fill:Int,private val radius:Float):Drawable() {
+    private val body=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=fill }
+    private val sheen=Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rim=Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style=Paint.Style.STROKE;strokeWidth=context.resources.displayMetrics.density*1.2f
+    }
+    private val lit=intArrayOf(context.color(R.color.sheen),0,context.color(R.color.shade))
+    private val edge=intArrayOf(context.color(R.color.edge_top),context.color(R.color.edge_side),context.color(R.color.edge_bottom))
+    private val box=RectF()
+    private var dim=255
+    override fun onBoundsChange(bounds:Rect) {
+        box.set(bounds);box.inset(rim.strokeWidth/2,rim.strokeWidth/2)
+        sheen.shader=LinearGradient(0f,box.top,0f,box.bottom,lit,floatArrayOf(0f,.55f,1f),Shader.TileMode.CLAMP)
+        rim.shader=LinearGradient(0f,box.top,0f,box.bottom,edge,floatArrayOf(0f,.5f,1f),Shader.TileMode.CLAMP)
+    }
+    override fun draw(canvas:Canvas) {
+        val r=minOf(radius,box.height()/2)
+        val save=if(dim<255) canvas.saveLayerAlpha(box,dim) else -1
+        canvas.drawRoundRect(box,r,r,body)
+        canvas.drawRoundRect(box,r,r,sheen)
+        canvas.drawRoundRect(box,r,r,rim)
+        if(save>=0) canvas.restoreToCount(save)
+    }
+    override fun isStateful()=true
+    override fun onStateChange(state:IntArray):Boolean {
+        val next=if(android.R.attr.state_enabled in state) 255 else 110
+        if(next==dim) return false
+        dim=next;invalidateSelf();return true
+    }
+    override fun setAlpha(alpha:Int) {}
+    override fun setColorFilter(filter:ColorFilter?) {}
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity()=PixelFormat.TRANSLUCENT
+}
+fun Context.frosted(fill:Int,radius:Int)=RippleDrawable(
+    ColorStateList.valueOf(color(R.color.ink) and 0x00ffffff or 0x1f000000),
+    Frosted(this,fill,dp(radius).toFloat()),rounded(-1,radius))
 
 /** Used RAM as a bar that eases into its new value. */
 class RamBar(context:Context):View(context) {

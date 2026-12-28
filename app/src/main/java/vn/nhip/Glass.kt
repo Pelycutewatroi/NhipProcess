@@ -40,8 +40,10 @@ private class Lens {
         uniform shader content;
         uniform float2 center;
         uniform float2 halfSize;
+        uniform float2 size;
         uniform float lift;
         uniform float dp;
+        uniform float dark;
 
         float sdf(float2 p) {
             float r=min(halfSize.x,halfSize.y);
@@ -53,37 +55,55 @@ private class Lens {
             float2 p=xy-center;
             float d=sdf(p);
             half4 base=content.eval(xy);
-            if(d>0.5) {
-                float shade=exp(-d/(5.0*dp))*0.18*lift;
-                return base+half4(0.0,0.0,0.0,shade)*(1.0-base.a);
-            }
+            // Soft shadow under the glass, faded before the view edge so it never shows a box.
+            float border=min(min(xy.x,xy.y),min(size.x-xy.x,size.y-xy.y));
+            float below=sdf(p-float2(0.0,(2.0+1.5*lift)*dp));
+            float shade=(1.0-smoothstep(-4.0*dp,(6.0+3.0*lift)*dp,below))*mix(0.17,0.42,dark)
+                *(1.0+0.35*lift)*clamp(border/(4.0*dp),0.0,1.0);
+            half4 outside=half4(base.rgb*(1.0-shade),base.a+shade*(1.0-base.a));
+            if(d>0.75) return outside;
             float2 n=normalize(float2(
                 sdf(p+float2(1.0,0.0))-sdf(p-float2(1.0,0.0)),
                 sdf(p+float2(0.0,1.0))-sdf(p-float2(0.0,1.0)))+float2(0.0001,0.0001));
+            // Convex profile: flat in the middle, bending hard towards the edge.
             float r=min(halfSize.x,halfSize.y);
-            float depth=clamp(-d/(r*0.7),0.0,1.0);
-            float bend=pow(1.0-depth,2.4)*lift;
-            float2 src=center+p/(1.0+0.15*lift)+n*bend*12.0*dp;
-            float2 split=n*bend*1.2*dp;
+            float slope=clamp(1.0+d/(r*0.8),0.0,1.0);
+            float bend=slope*slope*slope;
+            float2 src=center+p/(1.04+0.12*lift)+n*bend*(8.0+5.0*lift)*dp;
+            src=clamp(src,float2(0.5,0.5),size-float2(0.5,0.5));
+            float2 split=n*bend*(1.0+0.6*lift)*dp;
             half4 g=content.eval(src);
             half4 ahead=content.eval(src+split);
             half4 behind=content.eval(src-split);
             float solid=step(0.98,min(g.a,min(ahead.a,behind.a)));
             half4 c=half4(mix(g.r,ahead.r,solid),g.g,mix(g.b,behind.b,solid),g.a);
-            float veil=0.05*lift;
+            float down=clamp(0.5+0.5*p.y/halfSize.y,0.0,1.0);
+            c.rgb*=1.0-(1.0-dark)*0.05*down;
+            float veil=mix(0.15,0.02,down)*mix(1.0,0.7,dark)+0.03*lift;
             c=c*(1.0-veil)+half4(veil);
-            float rim=smoothstep(2.2*dp,0.0,-d);
-            float spec=pow(abs(dot(n,normalize(float2(-0.45,-0.9)))),3.0);
-            float light=rim*(0.18+0.62*spec)*lift;
+            // Light from the top left: shaded far side, bright rim on both, a bloom on the near one.
+            float facing=dot(n,float2(-0.45,-0.89));
+            float inner=(1.0-smoothstep(0.0,11.0*dp,-d))*max(-facing,0.0);
+            c.rgb*=1.0-inner*mix(0.11,0.22,dark);
+            float rim=1.0-smoothstep(0.0,1.8*dp,-d);
+            float glint=pow(max(facing,0.0),2.0)+0.7*pow(max(-facing,0.0),3.0);
+            float light=clamp(rim*(mix(0.30,0.14,dark)+0.68*glint),0.0,1.0);
             c=c*(1.0-light)+half4(light);
-            return mix(base,c,clamp(0.5-d,0.0,1.0));
+            float bloom=(1.0-smoothstep(0.0,9.0*dp,-d))*pow(max(facing,0.0),3.0)*mix(0.35,0.16,dark);
+            c=c*(1.0-bloom)+half4(bloom);
+            float hair=(1.0-smoothstep(0.0,1.2*dp,abs(d)))*(1.0-dark)*0.17;
+            c.rgb*=1.0-hair;
+            return mix(outside,c,clamp(0.5-d,0.0,1.0));
         }
     """)
-    fun effect(x:Float,y:Float,halfWidth:Float,halfHeight:Float,lift:Float,dp:Float):RenderEffect {
+    fun effect(x:Float,y:Float,halfWidth:Float,halfHeight:Float,width:Float,height:Float,
+               lift:Float,dp:Float,dark:Boolean):RenderEffect {
         shader.setFloatUniform("center",x,y)
         shader.setFloatUniform("halfSize",halfWidth,halfHeight)
+        shader.setFloatUniform("size",width,height)
         shader.setFloatUniform("lift",lift)
         shader.setFloatUniform("dp",dp)
+        shader.setFloatUniform("dark",if(dark) 1f else 0f)
         return RenderEffect.createRuntimeShaderEffect(shader,"content")
     }
 }
@@ -172,6 +192,7 @@ class PillTabs(context:Context,labels:List<String>,icons:List<Int>?,selectedAtSt
         style=Paint.Style.STROKE;strokeWidth=dp;color=context.color(R.color.stroke)
     }
     private val floating=icons!=null
+    private val dark=ColorUtils.calculateLuminance(context.color(R.color.bg))<.5
 
     private val stage=object:FrameLayout(context) {
         init { setWillNotDraw(false) }
@@ -200,13 +221,14 @@ class PillTabs(context:Context,labels:List<String>,icons:List<Int>?,selectedAtSt
             val cell=cell()
             if(cell<=0f) return
             val rest=(1f-lift).coerceIn(0f,1f)
-            val half=cell/2f*stretchX()
-            val tall=row.height/2f*stretchY()
+            val half=halfWidth()
+            val tall=halfHeight()
             pillBox.set(centerX()-half,centerY()-tall,centerX()+half,centerY()+tall)
-            pillFill.alpha=(255*(.1f+.9f*rest)).roundToInt()
-            pillRim.alpha=(255*rest).roundToInt()
+            // With the shader the pill is glass at rest too: only a faint tint, the shader draws the rim.
+            val shaded=lens!=null && canvas.isHardwareAccelerated
+            pillFill.alpha=if(shaded) 90 else (255*(.45f+.55f*rest)).roundToInt()
             canvas.drawRoundRect(pillBox,tall,tall,pillFill)
-            canvas.drawRoundRect(pillBox,tall,tall,pillRim)
+            if(!shaded) canvas.drawRoundRect(pillBox,tall,tall,pillRim)
         }
     }
 
@@ -257,6 +279,9 @@ class PillTabs(context:Context,labels:List<String>,icons:List<Int>?,selectedAtSt
     private fun cell()=if(items.isEmpty()) 0f else row.width.toFloat()/items.size
     private fun centerX()=row.left+cell()*(position+.5f)
     private fun centerY()=row.top+row.height/2f
+    /** Touch only swells the pill; its material stays the same. */
+    private fun halfWidth()=(cell()/2f+6*dp*lift)*stretchX()
+    private fun halfHeight()=(row.height/2f+5*dp*lift)*stretchY()
     private fun squash()=min(abs(velocity)*.034f,.26f)
     private fun stretchX()=1f+squash()
     private fun stretchY()=1f-squash()*.45f
@@ -271,7 +296,7 @@ class PillTabs(context:Context,labels:List<String>,icons:List<Int>?,selectedAtSt
     private fun liftTo(value:Float) {
         if(value==riseTarget) return
         riseTarget=value
-        raise.spring.setStiffness(if(value>0f) 900f else 320f).setDampingRatio(if(value>0f) .72f else .5f)
+        raise.spring.setStiffness(if(value>0f) 900f else 320f).setDampingRatio(if(value>0f) .5f else .45f)
         raise.animateToFinalPosition(value)
     }
     private fun redraw() {
@@ -279,11 +304,9 @@ class PillTabs(context:Context,labels:List<String>,icons:List<Int>?,selectedAtSt
         val cell=cell()
         if(Build.VERSION.SDK_INT>=33) {
             val glass=lens
-            stage.setRenderEffect(if(glass==null || lift<.01f || cell<=0f) null else {
-                val halfWidth=(cell/2f+4*dp*lift)*stretchX()
-                val halfHeight=(row.height/2f+8*dp*lift)*stretchY()
-                glass.effect(centerX(),centerY(),halfWidth,halfHeight,lift.coerceIn(0f,1.15f),dp)
-            })
+            stage.setRenderEffect(if(glass==null || cell<=0f || stage.width==0) null else
+                glass.effect(centerX(),centerY(),halfWidth(),halfHeight(),stage.width.toFloat(),stage.height.toFloat(),
+                    lift.coerceIn(0f,1.3f),dp,dark))
         } else items.forEachIndexed { index,item ->
             val scale=1f+.12f*lift*(1f-abs(index-position)).coerceIn(0f,1f)
             item.scaleX=scale;item.scaleY=scale

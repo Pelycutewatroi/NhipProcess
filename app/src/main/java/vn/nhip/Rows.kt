@@ -38,6 +38,11 @@ fun Context.button(caption:String,tone:Tone=Tone.PLAIN,click:()->Unit)=MaterialB
     setPadding(dp(12),dp(6),dp(12),dp(6))
     iconPadding=dp(6); iconGravity=MaterialButton.ICON_GRAVITY_TEXT_START
     stateListAnimator=null
+    if(tone!=Tone.GHOST) {
+        backgroundTintList=null
+        background=frosted(if(tone==Tone.ACCENT) androidx.core.graphics.ColorUtils.setAlphaComponent(fill,222)
+            else color(R.color.glass_fill),16)
+    }
     setOnClickListener { click() }
     bouncy()
 }
@@ -68,7 +73,7 @@ class Rows(val main:Main,val scope:CoroutineScope):androidx.recyclerview.widget.
             minWidth=main.dp(56)
             setPadding(main.dp(12),0,main.dp(12),0)
             setTextColor(main.color(R.color.accent))
-            background=main.tappable(main.color(R.color.accent_soft),14)
+            background=main.frosted(androidx.core.graphics.ColorUtils.setAlphaComponent(main.color(R.color.accent_soft),200),14)
             bouncy(.86f)
         }
         var job:Job?=null

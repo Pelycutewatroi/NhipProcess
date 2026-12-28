@@ -156,7 +156,7 @@ class Main:AppCompatActivity() {
             setPadding(dp(12),dp(8),dp(14),dp(8))
             minHeight=dp(36); gravity=Gravity.CENTER_VERTICAL
             compoundDrawablePadding=dp(8)
-            background=tappable(color(R.color.surface),18,color(R.color.stroke))
+            background=frosted(color(R.color.glass_fill),18)
             setOnClickListener { if(app.recovery.paused) app.pause(false) else permission() }
             bouncy()
         }
@@ -195,6 +195,9 @@ class Main:AppCompatActivity() {
         page.addView(views,LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(6),-dp(6),dp(6),dp(2)) })
         val tools=horizontal().apply { setPadding(dp(12),0,dp(12),dp(6)) }
         fun tool(button:MaterialButton,last:Boolean=false) {
+            // One line each: a narrow screen used to break "Select" in two.
+            button.maxLines=1;button.iconPadding=if(button.text.isNullOrEmpty()) 0 else dp(4)
+            button.setPadding(dp(6),dp(6),dp(6),dp(6))
             tools.addView(button,LinearLayout.LayoutParams(0,-2,1f).apply { if(!last) rightMargin=dp(8) })
         }
         filterButton=button(filterCaption()) {
