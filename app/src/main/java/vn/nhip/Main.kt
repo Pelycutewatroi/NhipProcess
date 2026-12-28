@@ -139,6 +139,12 @@ class Main:AppCompatActivity() {
     }
     override fun onSaveInstanceState(state:Bundle) { super.onSaveInstanceState(state);state.putInt("tab",tab) }
 
+    private fun keepAlive() {
+        if(getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) return
+        runCatching { startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            android.net.Uri.parse("package:$packageName"))) }
+    }
+
     private fun header()=column().apply {
         setPadding(dp(20),dp(12),dp(16),dp(8))
         addView(label(24,true).apply {
@@ -151,7 +157,7 @@ class Main:AppCompatActivity() {
             minHeight=dp(36); gravity=Gravity.CENTER_VERTICAL
             compoundDrawablePadding=dp(8)
             background=tappable(color(R.color.surface),18,color(R.color.stroke))
-            setOnClickListener { permission() }
+            setOnClickListener { if(app.recovery.paused) app.pause(false) else permission() }
             bouncy()
         }
         addView(status,LinearLayout.LayoutParams(-2,-2).apply { topMargin=dp(8) })
@@ -568,7 +574,8 @@ class Main:AppCompatActivity() {
                 "Launch blocked. Icon may disappear. Notifications, widgets, sync, alarms and dependent features may stop.")
             Action.LIMIT -> t("Đặt hai AppOps nền thành ignore. Không chặn mọi lần khởi chạy.","Set both background AppOps to ignore. Some launches remain possible.")
             Action.STRICT -> t("Dừng cả khi bạn mở app. Phụ thuộc giám sát. Có thể tạm mở khóa.","Stops even manual launches while monitored. Temporary unlock available.")
-            Action.BACKGROUND -> t("Dừng ngay rồi theo dõi. Cho mở, dừng sau khi rời.","Stop now, allow launch, then stop after leaving.")
+            Action.BACKGROUND -> t("Dừng ngay và chặn chạy nền. Bạn vẫn mở được; rời đi là bị dừng, tự bật lại cũng bị dừng ngay. Thông báo và cuộc gọi đến của app sẽ không tới.",
+                "Stops now and blocks background work. You can still open it; it is stopped after you leave, and again at once if it restarts itself. Its notifications and incoming calls will not arrive.")
             Action.RESTORE -> t("Tắt tự động trước, kiểm tra xung đột rồi hoàn tác.","Turn off rules first, check for conflicts, then restore.")
             Action.UNLOCK -> t("Tạm bỏ qua tự dừng, giữ nguyên AppOps và trạng thái vô hiệu.","Pause auto-stop only. AppOps and disabled state stay unchanged.")
             else -> t("Có thể mở lại thủ công.","Manual relaunch is possible.")
@@ -586,7 +593,6 @@ class Main:AppCompatActivity() {
             box.addView(label().apply { text=title });box.addView(input);return input
         }
         val grace=if(action==Action.BACKGROUND)number(t("Chờ (giây)","Grace (s)"),"grace",15) else null
-        val cooldown=if(auto)number("Cooldown (s)","cool",30) else null
         val minutes=if(action==Action.UNLOCK)number(t("Phút","Minutes"),"minutes",10) else null
         val targets=names.toHashSet()
         val caution=app.screen.value.rows.any { row ->
@@ -599,8 +605,9 @@ class Main:AppCompatActivity() {
             "\n\nUser $currentUser • ${names.size}\n"+names.take(12).joinToString("\n")
         ask(caption(action),text,box,caption(action),danger=action in listOf(Action.DISABLE,Action.STRICT)) {
                 val g=grace?.text?.toString()?.toIntOrNull()?:15
-                val cool=cooldown?.text?.toString()?.toIntOrNull()?:30
                 val m=minutes?.text?.toString()?.toIntOrNull()?:10
+                // A new rule is useless while monitoring is paused or the system kills the monitor.
+                if(auto) { if(app.recovery.paused) app.pause(false); keepAlive() }
                 val cancel=action==Action.RESTORE || action==Action.UNLOCK
                 if(cancel) app.recovery.cancelling.addAll(names)
                 selectMode(false)
@@ -613,7 +620,7 @@ class Main:AppCompatActivity() {
                                 failures.add(t("Đã dừng khi đóng giao diện","Stopped when UI closed"))
                                 break
                             }
-                            runCatching { app.perform(name,action,g,cool,m) }.onFailure { failures.add("$name • ${it.message}") }
+                            runCatching { app.perform(name,action,g,30,m) }.onFailure { failures.add("$name • ${it.message}") }
                         }
                     } finally { if(cancel)app.recovery.cancelling.removeAll(names.toSet()) }
                     failures
@@ -676,8 +683,8 @@ class Main:AppCompatActivity() {
             diagnostics=label(12).apply { setTextIsSelectable(true);setPadding(dp(4),0,dp(4),dp(10)) }
             addView(diagnostics)
             addView(label(12).apply {
-                text=t("CPU 100% = một lõi. Tổng RSS có thể đếm trùng trang chia sẻ. — là chưa đo được. Quy tắc tự dừng phụ thuộc Shizuku và giám sát. Sau khởi động lại hãy mở cả hai. ColorOS có thể hạn chế chạy nền và quyền shell. Kiểm tra pin, chạy nền và Permission Monitoring thủ công. Nếu Rish bị chặn, sao chép cặp chính thức vào HOME của Termux, chmod 400 rish_shizuku.dex rồi chạy",
-                    "CPU 100% = one core. RSS sums can count shared pages twice. — means unavailable. Auto rules require monitoring and Shizuku. Reopen both after reboot. Check ColorOS battery, background access and Permission Monitoring manually. If blocked, copy both files to Termux HOME, chmod 400 rish_shizuku.dex then run")+
+                text=t("CPU 100% = một lõi. Tổng RSS có thể đếm trùng trang chia sẻ. — là chưa đo được. Quy tắc tự dừng phụ thuộc Shizuku và giám sát. Sau khởi động lại hãy bật lại Shizuku, giám sát tự chạy. ColorOS có thể hạn chế chạy nền và quyền shell. Kiểm tra pin, chạy nền và Permission Monitoring thủ công. Nếu Rish bị chặn, sao chép cặp chính thức vào HOME của Termux, chmod 400 rish_shizuku.dex rồi chạy",
+                    "CPU 100% = one core. RSS sums can count shared pages twice. — means unavailable. Auto rules require monitoring and Shizuku. After a reboot start Shizuku again; monitoring resumes by itself. Check ColorOS battery, background access and Permission Monitoring manually. If blocked, copy both files to Termux HOME, chmod 400 rish_shizuku.dex then run")+
                     "\nRISH_APPLICATION_ID=com.termux sh ~/rish -c id"
                 setTextColor(color(R.color.sub))
                 setTextIsSelectable(true)

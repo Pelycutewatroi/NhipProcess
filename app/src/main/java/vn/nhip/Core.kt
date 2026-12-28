@@ -126,15 +126,18 @@ enum class Action { STOP, LIMIT, BACKGROUND, STRICT, DISABLE, UNLOCK, RESTORE }
 data class Rule(val mode:String="",val grace:Int=15,val cooldown:Int=30,val until:Long=0,
                 val last:Long=0,val count:Int=0,val burst:Int=0,val left:Long=0)
 object Policy {
+    // Shortest pause between two stops, so a respawning app cannot spin the monitor.
+    const val GAP=2000L
     fun evaluate(r:Rule, now:Long, running:Boolean, foreground:Boolean, unsafe:Boolean):Pair<Rule,Boolean> {
-        if (!running || r.mode.isEmpty() || unsafe || now < r.until ||
-            (r.mode == "BACKGROUND" && foreground)) return r.copy(left=0) to false
-        val s = if (r.left == 0L) r.copy(left=now) else r
-        val delay = if (s.mode=="STRICT") 0L else s.grace*1000L
-        val wait = s.cooldown*1000L*(1L shl (s.burst-2).coerceIn(0,6))
-        return s to (now-s.left >= delay && now-s.last >= wait)
+        // burst counts stops since the person last had the app open; opening it brings the grace period back.
+        val seen = if (foreground && r.mode == "BACKGROUND") r.copy(burst=0) else r
+        if (!running || seen.mode.isEmpty() || unsafe || now < seen.until ||
+            (seen.mode == "BACKGROUND" && foreground)) return seen.copy(left=0) to false
+        val s = if (seen.left == 0L) seen.copy(left=now) else seen
+        // Coming back by itself after a stop earns no second grace period.
+        val delay = if (s.mode=="STRICT" || s.burst>0) 0L else s.grace*1000L
+        return s to (now-s.left >= delay && now-s.last >= GAP)
     }
-    fun attempt(r:Rule, now:Long) = r.copy(last=now, count=r.count+1, left=0,
-        burst=if (now-r.last > 600000) 1 else (r.burst+1).coerceAtMost(8))
+    fun attempt(r:Rule, now:Long) = r.copy(last=now, count=r.count+1, left=0, burst=(r.burst+1).coerceAtMost(8))
 }
 fun conflict(before:String, after:String, actual:String) = actual != before && actual != after

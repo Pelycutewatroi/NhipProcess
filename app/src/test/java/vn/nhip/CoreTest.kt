@@ -136,7 +136,14 @@ class CoreTest {
         assertFalse(Policy.evaluate(strict,now,true,true,true).second)
         assertFalse(Policy.evaluate(strict.copy(until=now+1),now,true,false,false).second)
         assertFalse(Policy.evaluate(Rule(),now,true,false,false).second)
-        assertFalse(Policy.evaluate(strict.copy(last=now,burst=5),now+31000,true,false,false).second)
+        // A respawn is stopped without waiting again, however often it happened.
+        assertTrue(Policy.evaluate(strict.copy(last=now,burst=8),now+Policy.GAP,true,false,false).second)
+        assertFalse(Policy.evaluate(strict.copy(last=now),now+Policy.GAP-1,true,false,false).second)
+        assertTrue(Policy.evaluate(r.copy(last=now,burst=1),now+Policy.GAP,true,false,false).second)
+        // Opening it again restores the grace period.
+        val opened=Policy.evaluate(r.copy(burst=3),now,true,true,false).first
+        assertEquals(0,opened.burst)
+        assertFalse(Policy.evaluate(opened,now+1000,true,false,false).second)
     }
     @Test fun state() {
         assertEquals(Link.READY,connection(true,true,13,true,2000,false))

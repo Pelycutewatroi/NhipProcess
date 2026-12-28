@@ -30,7 +30,7 @@ class Monitor:Service() {
     }
     override fun onStartCommand(intent:Intent?,flags:Int,id:Int):Int {
         if(intent?.action!=null) app.pause(true,intent.action=="off")
-        return START_NOT_STICKY
+        return START_STICKY
     }
     override fun onDestroy() {
         job?.cancel(); app.monitoring=false; app.wake(); super.onDestroy()

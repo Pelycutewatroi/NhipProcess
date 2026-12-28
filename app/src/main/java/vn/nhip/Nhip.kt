@@ -133,7 +133,7 @@ class Nhip:Application() {
         val pids=items.mapTo(hashSetOf()) { it.pid }
         stable=if(lastSet==pids) stable+1 else 0
         lastSet=pids
-        val interval=when {
+        var interval=when {
             visible -> if (stable>=3) 5 else 3
             !trusted -> 30
             !getSystemService(PowerManager::class.java).isInteractive -> if(stable>=3) 90 else 30
@@ -141,6 +141,8 @@ class Nhip:Application() {
             stable>3 -> 12
             else -> 5
         }
+        // Observer events can be missed; keep the fallback short while rules are being enforced.
+        if (needed && trusted) interval=minOf(interval,if(getSystemService(PowerManager::class.java).isInteractive) 5 else 15)
         val locks=records.filter { it.locked }.associateBy { it.pkg }
         val rows=if(visible) processes.group(packages.all(),items,locks) else emptyList()
         val mem=ActivityManager.MemoryInfo()
@@ -171,7 +173,7 @@ class Nhip:Application() {
             Link.INSUFFICIENT -> t("Thiếu quyền","Insufficient access")
         }
         return link+" • "+when {
-            recovery.paused -> t("Tạm dừng","Paused")
+            recovery.paused -> t("Tạm dừng, chạm để bật","Paused, tap to resume")
             screen.value.watching -> if(remote.observer) "Binder" else "Polling"
             monitoring -> t("Mất giám sát","Unprotected")
             else -> t("Không giám sát","Monitor off")

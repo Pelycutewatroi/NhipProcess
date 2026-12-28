@@ -56,7 +56,15 @@ class Recovery(val packages:Packages,val processes:Processes,val db:Journal) {
         }
         check(failed.isEmpty()) { failed.joinToString() }
     }
-    private fun stop(r:Record,automatic:Boolean) {
+    // AppOps keep the app from starting work on its own between stops. Best effort: some ROMs pin a UID mode.
+    private fun harden(r:Record) {
+        for (op in ops) runCatching { change(r,op,"ignore") }.onFailure {
+            if (runCatching { read(r.pkg,op)==r.before(op) }.getOrDefault(false)) r.changes.remove(op)
+            db.save(r)
+        }
+    }
+    private val hardened=ConcurrentHashMap.newKeySet<String>()
+    private fun stop(r:Record,automatic:Boolean,verify:Boolean=true) {
         val a=guard(r,automatic)
         backend.run("stop",a.pkg).checked()
         for (delay in listOf(100L,250L,500L)) {
@@ -65,7 +73,8 @@ class Recovery(val packages:Packages,val processes:Processes,val db:Journal) {
             val list=processes.read(false)
             if (after.identity==a.identity && after.stopped && list.none { it.belongsTo(a.pkg,a.uid) }) return
         }
-        error("FLAG_STOPPED / PID ?")
+        // A rule being switched on stays on even if the app respawns at once; the monitor stops it again.
+        if (verify) error("FLAG_STOPPED / PID ?")
     }
     fun revoke(pkg:String) {
         val r=db.get(pkg)?:return
@@ -112,7 +121,8 @@ class Recovery(val packages:Packages,val processes:Processes,val db:Journal) {
                     check(app.enabled && !backend.useRish && processes.reliable) { "Binder / FGS ?" }
                     r.rule=Rule(action.name,grace.coerceIn(0,3600),cooldown.coerceIn(5,3600))
                     db.save(r)
-                    stop(r,false)
+                    harden(r)
+                    stop(r,false,verify=false)
                 }
                 Action.STOP -> stop(r,automatic)
                 else -> error("Invalid action")
@@ -162,14 +172,16 @@ class Recovery(val packages:Packages,val processes:Processes,val db:Journal) {
         for (r in records) {
             if (r.pkg in cancelling || r.rule.mode.isEmpty() || paused) continue
             val active=list.filter { it.belongsTo(r.pkg,r.data.getInt("uid")) }
+            // Rules saved by older versions get the AppOps once.
+            if (hardened.add(r.pkg)) runCatching { harden(r) }
             val (next,stop)=Policy.evaluate(r.rule,now,active.isNotEmpty(),active.any { it.importance<=200 && it.importance!=125 },
                 active.any { it.importance<=0 })
             if (next!=r.rule) { r.rule=next; db.save(r) }
             if (stop) runCatching { act(r.pkg,Action.STOP,automatic=true) }.onFailure {
                 warning="${r.pkg} • ${it.message}"
-                if (db.get(r.pkg)?.rule?.last==next.last) revoke(r.pkg)
+                // A passing failure must not silently switch the rule off; only a replaced package does.
+                if (runCatching { packages.fresh(r.pkg).identity!=r.identity }.getOrDefault(false)) revoke(r.pkg)
             }
-            if (next.burst>=3) warning="${r.pkg} • Backoff • disable-user?"
         }
         return warning
     }
