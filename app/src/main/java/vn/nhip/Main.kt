@@ -30,6 +30,8 @@ import rikka.shizuku.Shizuku
 import java.util.Locale
 
 private const val NAV_SPACE=88
+/** Actions that take an app out of the process list; their rows crumble into dust. */
+private val KILLS=setOf(Action.STOP,Action.BACKGROUND,Action.STRICT,Action.DISABLE)
 
 class Main:AppCompatActivity() {
     val app get()=application as Nhip
@@ -61,6 +63,8 @@ class Main:AppCompatActivity() {
     private val temporary=HashMap<ViewMode,Set<Facet>>()
     private lateinit var empty:TextView
     private var rowAnimator:RecyclerView.ItemAnimator?=null
+    private lateinit var dust:Dust
+    private val vanishing=HashSet<String>()
     private lateinit var filterButton:MaterialButton
     private var sort=0
     private var order=emptyMap<String,Int>()
@@ -87,7 +91,8 @@ class Main:AppCompatActivity() {
         lifecycleScope.launch {
             val error=withContext(Dispatchers.IO) { app.mutex.withLock { runCatching(block).exceptionOrNull() } }
             app.wake()
-            if(error==null) message("✓") else failure(error.message?:error.toString())
+            if(error==null) window.decorView.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+            else failure(error.message?:error.toString())
         }
     }
     override fun onCreate(state:Bundle?) {
@@ -118,6 +123,8 @@ class Main:AppCompatActivity() {
         nav.backdrop=content
         frame.addView(nav,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM).apply { setMargins(dp(8),0,dp(8),dp(2)) })
         setContentView(frame)
+        dust=Dust(this)
+        findViewById<ViewGroup>(android.R.id.content).addView(dust,ViewGroup.LayoutParams(-1,-1))
         val light=resources.getBoolean(R.bool.light_bars)
         window.statusBarColor=color(android.R.color.transparent)
         window.navigationBarColor=color(R.color.bg)
@@ -503,10 +510,25 @@ class Main:AppCompatActivity() {
             }
             if(multi && adapter.selected.retainAll(rows.mapTo(hashSetOf()) { it.app.pkg })) updateBatch()
             val first=adapter.itemCount==0 && rows.isNotEmpty()
+            if(vanishing.isNotEmpty()) crumble(rows)
             // Posted so the animator returns only after this list has been laid out.
             adapter.submitList(rows) { list.post { if(list.itemAnimator==null) list.itemAnimator=rowAnimator } }
             if(first) list.scheduleLayoutAnimation()
         }
+    }
+    /** Before the new list lands, turn the rows that are leaving because of a kill into dust. */
+    private fun crumble(next:List<Row>) {
+        val staying=next.mapTo(HashSet()) { it.app.pkg }
+        var burst=false
+        adapter.currentList.forEachIndexed { index,row ->
+            val pkg=row.app.pkg
+            if(pkg in staying || pkg !in vanishing) return@forEachIndexed
+            vanishing.remove(pkg)
+            val view=list.findViewHolderForAdapterPosition(index)?.itemView?:return@forEachIndexed
+            if(tab==0 && dust.burst(view,list)) { view.alpha=0f;burst=true }
+        }
+        // The rows below wait for the dust before they close the gap.
+        list.itemAnimator?.removeDuration=if(burst) 620L else 160L
     }
     private fun caption(a:Action)=when(a) {
         Action.STOP -> t("Dừng một lần","Force stop once")
@@ -614,6 +636,7 @@ class Main:AppCompatActivity() {
                 val cancel=action==Action.RESTORE || action==Action.UNLOCK
                 if(cancel) app.recovery.cancelling.addAll(names)
                 selectMode(false)
+                if(action in KILLS) vanishing.addAll(names)
                 app.scope.launch {
                     val errors=app.mutex.withLock {
                     val failures=mutableListOf<String>()
@@ -631,8 +654,10 @@ class Main:AppCompatActivity() {
                     app.wake()
                     withContext(Dispatchers.Main) {
                         if(!isDestroyed && !isFinishing && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                            if(errors.isEmpty()) message("✓") else failure(errors.joinToString("\n"))
+                            if(errors.isNotEmpty()) failure(errors.joinToString("\n"))
                         }
+                        // A row that stayed in the list must not crumble on some later change.
+                        window.decorView.postDelayed({ vanishing.removeAll(targets) },1500)
                     }
                 }
         }

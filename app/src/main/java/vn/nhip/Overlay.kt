@@ -1,22 +1,23 @@
 package vn.nhip
 
 import android.graphics.Rect
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.widget.ImageView
+import android.view.inputmethod.InputMethodManager
+import androidx.core.view.doOnPreDraw
 import androidx.dynamicanimation.animation.SpringForce
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.FloatValueHolder
 import android.view.ViewOutlineProvider
 import android.graphics.Outline
-import android.os.Build
-import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.view.animation.AccelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -34,8 +35,17 @@ fun View.screenRect():Rect {
     return Rect(at[0],at[1],at[0]+width,at[1]+height)
 }
 
-class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:View?=null):
-    ComponentDialog(host,R.style.Overlay) {
+/**
+ * A window drawn inside the activity. A separate dialog window had to create a surface and blur the
+ * screen behind it on every frame, which made the opening stall; here the backdrop is blurred once.
+ */
+class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:View?=null) {
+    companion object {
+        /** True while a window is moving; the tab bar then keeps its last frost instead of redrawing it. */
+        var busy=false
+            private set
+        private var open=0
+    }
     private val source=anchor?.takeIf { it.isAttachedToWindow }
     private val from=source?.screenRect()
     private var progress=0f
@@ -44,29 +54,36 @@ class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:
     private val shape=Rect()
     private var corner=0f
     private val root=FrameLayout(host)
-    private val scrim=View(host).apply { setBackgroundColor(host.color(R.color.scrim)) }
+    private val scrim=ImageView(host).apply { scaleType=ImageView.ScaleType.FIT_XY }
     val card=FrameLayout(host)
     private var closing=false
+    private var under:View?=null
     var onClosed:(()->Unit)?=null
     /** Runs once the window has settled, for work that would stall the opening. */
     var onOpened:(()->Unit)?=null
+    private val back=object:OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() { dismiss() }
+    }
 
     fun content(view:View) {
         card.removeAllViews()
         card.addView(view)
     }
 
-    override fun onDetachedFromWindow() {
-        // The activity may tear the window down mid animation.
-        source?.alpha=1f
-        super.onDetachedFromWindow()
-    }
-
-    override fun onCreate(savedInstanceState:Bundle?) {
-        super.onCreate(savedInstanceState)
-        card.background=host.rounded(host.color(R.color.glass),if(enter==Enter.DROP) 20 else 28,host.color(R.color.stroke))
+    fun show() {
+        val parent=host.findViewById<ViewGroup>(android.R.id.content)
+        val below=parent.getChildAt(0)
+        under=below
+        host.currentFocus?.let { focus ->
+            WindowCompat.getInsetsController(host.window,focus).hide(WindowInsetsCompat.Type.ime())
+            focus.clearFocus()
+        }
+        val frosted=below?.let { backdrop(it) }
+        if(frosted!=null) scrim.setImageBitmap(frosted) else scrim.setBackgroundColor(host.color(R.color.scrim))
+        val radius=if(enter==Enter.DROP) 20 else 28
+        card.background=host.rounded(host.color(if(frosted!=null) R.color.glass_blur else R.color.glass),radius,host.color(R.color.stroke))
         card.clipToOutline=true
-        card.elevation=host.dp(16).toFloat()
+        card.elevation=host.dp(10).toFloat()
         card.isClickable=true
         root.addView(scrim,FrameLayout.LayoutParams(-1,-1))
         val frame=FrameLayout(host)
@@ -80,41 +97,51 @@ class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:
         }
         frame.addView(card,params)
         frame.setOnClickListener { dismiss() }
-        setContentView(root,ViewGroup.LayoutParams(-1,-1))
-        window?.let { w ->
-            w.setLayout(-1,-1)
-            WindowCompat.setDecorFitsSystemWindows(w,false)
-            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-            val bars=host.resources.getBoolean(R.bool.light_bars)
-            WindowCompat.getInsetsController(w,root).apply {
-                isAppearanceLightStatusBars=bars
-                isAppearanceLightNavigationBars=bars
-            }
-            // Frosted background where the device supports it; the scrim alone otherwise.
-            if(Build.VERSION.SDK_INT>=31 && host.windowManager.isCrossWindowBlurEnabled) {
-                // Thinner glass where the blur behind it keeps text readable.
-                card.background=host.rounded(host.color(R.color.glass_blur),if(enter==Enter.DROP) 20 else 28,host.color(R.color.stroke))
-                w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                w.attributes=w.attributes.apply { blurBehindRadius=host.dp(20) }
-            }
-        }
         ViewCompat.setOnApplyWindowInsetsListener(frame) { v,insets ->
             val pad=insets.getInsets(WindowInsetsCompat.Type.systemBars() or
                 WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
             v.setPadding(pad.left,pad.top,pad.right,pad.bottom)
             insets
         }
-        onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { dismiss() }
+        root.addOnAttachStateChangeListener(object:View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v:View) {}
+            override fun onViewDetachedFromWindow(v:View) {
+                // The activity may tear the window down mid animation.
+                busy=false
+                open=max(0,open-1)
+                if(open==0) under?.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                source?.alpha=1f
+            }
         })
+        busy=true
+        open++
+        below?.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         card.alpha=0f
-        card.post {
+        scrim.alpha=0f
+        parent.addView(root,ViewGroup.LayoutParams(-1,-1))
+        host.onBackPressedDispatcher.addCallback(host,back)
+        ViewCompat.requestApplyInsets(root)
+        card.doOnPreDraw {
             if(enter==Enter.DROP) { place(screen.widthPixels,screen.heightPixels);card.post { animateIn() } }
             else animateIn()
         }
-        scrim.alpha=0f
-        scrim.animate().alpha(1f).setDuration(220).start()
+        scrim.animate().alpha(1f).setDuration(220).withLayer().start()
     }
+
+    /** One small blurred and dimmed picture of the screen, stretched back over it. */
+    private fun backdrop(view:View):Bitmap?=runCatching {
+        val scale=8
+        val bitmap=Bitmap.createBitmap(max(1,view.width/scale),max(1,view.height/scale),Bitmap.Config.ARGB_8888)
+        val canvas=Canvas(bitmap)
+        canvas.drawColor(host.color(R.color.bg))
+        canvas.save()
+        canvas.scale(1f/scale,1f/scale)
+        view.draw(canvas)
+        canvas.restore()
+        soften(bitmap,2)
+        canvas.drawColor(host.color(R.color.scrim))
+        bitmap
+    }.getOrNull()
 
     private fun place(screenWidth:Int,screenHeight:Int) {
         val anchor=from?:return
@@ -162,7 +189,7 @@ class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:
             }
         }
     }
-    private fun opened() { onOpened?.also { onOpened=null }?.invoke() }
+    private fun opened() { busy=false;onOpened?.also { onOpened=null }?.invoke() }
     /** Draw the content once into a texture while it moves instead of on every frame. */
     private fun cache(on:Boolean) {
         card.getChildAt(0)?.setLayerType(if(on) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE,null)
@@ -207,7 +234,7 @@ class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:
                 if(closing) {
                     card.alpha=(q/.35f).coerceIn(0f,1f)
                     scrim.alpha=q
-                    if(q<=.04f) host.window.decorView.post { finish() }
+                    if(q<=.04f) root.post { finish() }
                 }
             }
             addEndListener { _,canceled,_,_ ->
@@ -255,10 +282,13 @@ class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:
         }
     }
 
-    override fun dismiss() {
+    fun dismiss() {
         if(closing) return
         closing=true
-        if(!isShowing || !motionOn() || host.isDestroyed) { finish();return }
+        back.remove()
+        busy=true
+        card.windowToken?.let { host.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(it,0) }
+        if(!root.isAttachedToWindow || !motionOn() || host.isDestroyed) { finish();return }
         val running=morph
         if(morphs() && running!=null) {
             // Fold back into the source, carrying whatever speed the window still has.
@@ -270,7 +300,7 @@ class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:
             running.animateToFinalPosition(0f)
             return
         }
-        scrim.animate().alpha(0f).setDuration(170).start()
+        scrim.animate().alpha(0f).setDuration(170).withLayer().start()
         val scale=if(enter==Enter.DROP) .6f else .9f
         card.animate().scaleX(scale).scaleY(scale).alpha(0f)
             .translationY(0f)
@@ -291,9 +321,39 @@ class Overlay(private val host:AppCompatActivity,private val enter:Enter,anchor:
                 }
             }
         }
-        if(!host.isDestroyed) super.dismiss()
+        back.remove()
+        busy=false
+        (root.parent as? ViewGroup)?.removeView(root)
         onClosed?.invoke()
     }
+}
+
+/** Box blur, twice in each direction, on an opaque picture. */
+private fun soften(bitmap:Bitmap,radius:Int) {
+    val w=bitmap.width;val h=bitmap.height
+    val a=IntArray(w*h);val b=IntArray(w*h)
+    bitmap.getPixels(a,0,w,0,0,w,h)
+    fun pass(from:IntArray,to:IntArray,length:Int,lines:Int,step:Int,stride:Int) {
+        val span=radius*2+1
+        for(line in 0 until lines) {
+            val start=line*stride
+            var r=0;var g=0;var bl=0
+            for(i in -radius..radius) {
+                val c=from[start+i.coerceIn(0,length-1)*step]
+                r+=c shr 16 and 255;g+=c shr 8 and 255;bl+=c and 255
+            }
+            for(i in 0 until length) {
+                to[start+i*step]=(255 shl 24) or (r/span shl 16) or (g/span shl 8) or (bl/span)
+                val add=from[start+minOf(i+radius+1,length-1)*step]
+                val drop=from[start+maxOf(i-radius,0)*step]
+                r+=(add shr 16 and 255)-(drop shr 16 and 255)
+                g+=(add shr 8 and 255)-(drop shr 8 and 255)
+                bl+=(add and 255)-(drop and 255)
+            }
+        }
+    }
+    repeat(2) { pass(a,b,w,h,1,w);pass(b,a,h,w,w,1) }
+    bitmap.setPixels(a,0,w,0,0,w,h)
 }
 
 /** A short anchored menu. */

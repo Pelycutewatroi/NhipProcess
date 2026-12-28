@@ -67,14 +67,15 @@ fun Context.tappable(fill:Int,radius:Int,stroke:Int=0)=RippleDrawable(
     rounded(fill,radius,stroke),rounded(-1,radius))
 
 /** Frosted glass: a translucent body, a sheen from above and a rim that catches the light. */
-class Frosted(context:Context,fill:Int,private val radius:Float):Drawable() {
+class Frosted(context:Context,fill:Int,private val radius:Float,solid:Boolean=false):Drawable() {
     private val body=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=fill }
     private val sheen=Paint(Paint.ANTI_ALIAS_FLAG)
     private val rim=Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style=Paint.Style.STROKE;strokeWidth=context.resources.displayMetrics.density*1.2f
     }
-    private val lit=intArrayOf(context.color(R.color.sheen),0,context.color(R.color.shade))
-    private val edge=intArrayOf(context.color(R.color.edge_top),context.color(R.color.edge_side),context.color(R.color.edge_bottom))
+    private val lit=intArrayOf(context.color(if(solid) R.color.sheen_solid else R.color.sheen),0,context.color(R.color.shade))
+    private val edge=intArrayOf(context.color(if(solid) R.color.edge_solid else R.color.edge_top),
+        context.color(R.color.edge_side),context.color(R.color.edge_bottom))
     private val box=RectF()
     private var dim=255
     override fun onBoundsChange(bounds:Rect) {
@@ -101,9 +102,9 @@ class Frosted(context:Context,fill:Int,private val radius:Float):Drawable() {
     @Deprecated("Deprecated in Java")
     override fun getOpacity()=PixelFormat.TRANSLUCENT
 }
-fun Context.frosted(fill:Int,radius:Int)=RippleDrawable(
+fun Context.frosted(fill:Int,radius:Int,solid:Boolean=false)=RippleDrawable(
     ColorStateList.valueOf(color(R.color.ink) and 0x00ffffff or 0x1f000000),
-    Frosted(this,fill,dp(radius).toFloat()),rounded(-1,radius))
+    Frosted(this,fill,dp(radius).toFloat(),solid),rounded(-1,radius))
 
 /** Used RAM as a bar that eases into its new value. */
 class RamBar(context:Context):View(context) {

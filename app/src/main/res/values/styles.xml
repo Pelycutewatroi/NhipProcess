@@ -28,10 +28,4 @@
         <item name="android:fontFamily">@font/bvp</item>
         <item name="fontFamily">@font/bvp</item>
     </style>
-    <style name="Overlay" parent="Nhip">
-        <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:windowAnimationStyle">@null</item>
-        <item name="android:windowContentOverlay">@null</item>
-    </style>
 </resources>

@@ -26,4 +26,7 @@
     <color name="edge_bottom">#30000000</color>
     <color name="glass_blur">#D4F6F7F8</color>
     <bool name="light_bars">true</bool>
+    <color name="sheen_solid">#1FFFFFFF</color>
+    <color name="edge_solid">#3DFFFFFF</color>
+    <color name="dust">#9AA1A9</color>
 </resources>

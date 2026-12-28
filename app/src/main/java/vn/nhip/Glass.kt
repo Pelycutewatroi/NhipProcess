@@ -261,7 +261,7 @@ class PillTabs(context:Context,labels:List<String>,icons:List<Int>?,selectedAtSt
     }
 
     private val refresh=ViewTreeObserver.OnPreDrawListener {
-        if(Build.VERSION.SDK_INT>=31 && isShown) frost?.record()
+        if(Build.VERSION.SDK_INT>=31 && isShown && !Overlay.busy) frost?.record()
         true
     }
     override fun onAttachedToWindow() { super.onAttachedToWindow();viewTreeObserver.addOnPreDrawListener(refresh) }

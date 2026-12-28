@@ -40,8 +40,8 @@ fun Context.button(caption:String,tone:Tone=Tone.PLAIN,click:()->Unit)=MaterialB
     stateListAnimator=null
     if(tone!=Tone.GHOST) {
         backgroundTintList=null
-        background=frosted(if(tone==Tone.ACCENT) androidx.core.graphics.ColorUtils.setAlphaComponent(fill,222)
-            else color(R.color.glass_fill),16)
+        // A tinted button keeps its full colour; the milky sheen of neutral glass washed it out.
+        background=if(tone==Tone.ACCENT) frosted(fill,16,true) else frosted(color(R.color.glass_fill),16)
     }
     setOnClickListener { click() }
     bouncy()
@@ -156,6 +156,6 @@ class Rows(val main:Main,val scope:CoroutineScope):androidx.recyclerview.widget.
     override fun onBindViewHolder(h:Holder,pos:Int,payloads:MutableList<Any>)=h.bind(getItem(pos),payloads.isNotEmpty())
     override fun onViewRecycled(holder:Holder) {
         holder.job?.cancel()
-        holder.line.scaleX=1f;holder.line.scaleY=1f
+        holder.line.scaleX=1f;holder.line.scaleY=1f;holder.line.alpha=1f
     }
 }
