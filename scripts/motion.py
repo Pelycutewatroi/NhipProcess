@@ -80,6 +80,11 @@ try:
         back()
         tap(at['Xếp'], 2)
         back()
+        # Stopping from the list: the row crumbles into dust while the animations are on.
+        tap(find('Dừng')['Dừng'], 2)
+        tap(find('Dừng một lần')['Dừng một lần'], 0.3)
+        shot('dust-' + theme)
+        time.sleep(3)
         # After all that travelling the app must still be on the running list.
         find('Lọc', 'Đang chạy', 'Tiến trình')
         adb('shell', 'pkill', '-INT', 'screenrecord')
