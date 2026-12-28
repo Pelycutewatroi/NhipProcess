@@ -27,8 +27,10 @@ grep -q 'UID 2000' evidence/release.xml
 adb shell ps -A -o UID,NAME | grep 'vn.nhip:bridge'
 
 python3 scripts/measure.py Release 12 > evidence/release.json
+python3 scripts/motion.py
 adb shell pm revoke vn.nhip moe.shizuku.manager.permission.API_V23
-adb shell am start -W -n vn.nhip/.Main
+# Revoking kills the app asynchronously; -S stops it first so the start cannot land on the dying instance.
+adb shell am start -S -W -n vn.nhip/.Main
 sleep 6
 adb shell uiautomator dump /data/local/tmp/revoked.xml
 adb pull /data/local/tmp/revoked.xml evidence/revoked.xml

@@ -95,3 +95,25 @@ fun Row.shown(options:Set<Facet>):Boolean {
     }
     return ramGroup in options && cpuGroup in options
 }
+
+/** Temporary views over the process list. Switching never overwrites the saved filter. */
+enum class ViewMode {
+    RUNNING, STOPPED, RULES;
+    fun preset(saved:Set<Facet>):Set<Facet> = when(this) {
+        RUNNING -> saved
+        STOPPED -> Facet.all-setOf(Facet.SYSTEM,Facet.UPDATED,Facet.SELF_APP,Facet.NATIVE,Facet.UNKNOWN_OWNER)
+        RULES -> Facet.rules
+    }
+    fun accepts(row:Row) = when(this) {
+        RUNNING -> true
+        STOPPED -> !row.stale && row.app.origin!=Origin.OTHER && (!row.app.enabled || row.app.stopped && row.processes.isEmpty())
+        RULES -> row.stale || row.lock.isNotEmpty()
+    }
+}
+
+/** The custom filter worth keeping, so that applying the defaults never destroys it. */
+fun rememberFilter(current:Set<Facet>,next:Set<Facet>,saved:Set<Facet>?):Set<Facet>? = when {
+    next!=Facet.defaults -> next.toSet()
+    current!=Facet.defaults -> current.toSet()
+    else -> saved
+}

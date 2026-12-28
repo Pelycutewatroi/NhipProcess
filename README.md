@@ -56,3 +56,10 @@ Không cài debug đè lên release vì hai chứng thư khác nhau. Không tả
 - SHA-256 của chứng thư là `cde5d6368024b3f2776ff8988e006e219b2e097ad5c4f5eca9c9fab20912dd1c`.
 
 Các báo cáo benchmark phiên bản 1.0.0 giữ nguyên tên và số liệu tại thời điểm đo.
+
+## Giao diện 2.0.0
+
+- Ba chế độ xem **Đang chạy · Đã dừng · Quy tắc** chỉ là khung nhìn tạm, không ghi đè bộ lọc đã lưu. Nút Back đưa về Đang chạy.
+- Bộ lọc tùy chỉnh được giữ lại khi áp dụng mặc định: dùng **Hoàn tác** hoặc **Cấu hình của tôi** trong bảng lọc.
+- Chuyển động dùng lò xo (`androidx.dynamicanimation`): viên chỉ báo co giãn theo tab, nút nhún khi chạm, bảng lọc mở tỏa từ nút, thẻ chi tiết bung từ hàng, menu thả từ điểm neo, hộp xác nhận bật lên. Tôn trọng thiết lập tắt hoạt ảnh của hệ thống.
+- Theme sáng và tối đen-xám, nền mờ sau cửa sổ trên thiết bị hỗ trợ. Font Be Vietnam Pro, giấy phép OFL tại `docs/fonts/`.
