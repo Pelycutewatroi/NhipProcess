@@ -491,11 +491,13 @@ class Main:AppCompatActivity() {
                 else -> t("Kết quả","Results")
             }
             summary.text="$caption ${rows.size}  •  "+t("Quy tắc","Rules")+" ${s.locks}  •  ${s.period}s"
+            val crumbling=vanishing.isNotEmpty() && crumble(rows)
             val appearing=rows.isEmpty() && !empty.isVisible
             empty.isVisible=rows.isEmpty()
             if(appearing && motionOn()) {
                 empty.alpha=0f;empty.translationY=dp(24).toFloat()
-                empty.animate().alpha(1f).setDuration(200).start()
+                // The message waits until the last grains have left the space it takes.
+                empty.animate().alpha(1f).setStartDelay(if(crumbling) 850L else 0L).setDuration(200).start()
                 empty.spring(DynamicAnimation.TRANSLATION_Y,0f,320f,.5f)
             }
             if(rows.isEmpty()) empty.text=when {
@@ -510,14 +512,13 @@ class Main:AppCompatActivity() {
             }
             if(multi && adapter.selected.retainAll(rows.mapTo(hashSetOf()) { it.app.pkg })) updateBatch()
             val first=adapter.itemCount==0 && rows.isNotEmpty()
-            if(vanishing.isNotEmpty()) crumble(rows)
             // Posted so the animator returns only after this list has been laid out.
             adapter.submitList(rows) { list.post { if(list.itemAnimator==null) list.itemAnimator=rowAnimator } }
             if(first) list.scheduleLayoutAnimation()
         }
     }
     /** Before the new list lands, turn the rows that are leaving because of a kill into dust. */
-    private fun crumble(next:List<Row>) {
+    private fun crumble(next:List<Row>):Boolean {
         val staying=next.mapTo(HashSet()) { it.app.pkg }
         var burst=false
         adapter.currentList.forEachIndexed { index,row ->
@@ -529,6 +530,7 @@ class Main:AppCompatActivity() {
         }
         // The rows below wait for the dust before they close the gap.
         list.itemAnimator?.removeDuration=if(burst) 620L else 160L
+        return burst
     }
     private fun caption(a:Action)=when(a) {
         Action.STOP -> t("Dừng một lần","Force stop once")
