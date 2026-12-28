@@ -58,11 +58,20 @@ class Recovery(val packages:Packages,val processes:Processes,val db:Journal) {
     }
     // AppOps keep the app from starting work on its own between stops. Best effort: some ROMs pin a UID mode.
     private fun harden(r:Record) {
-        for (op in ops) runCatching { change(r,op,"ignore") }.onFailure {
-            if (runCatching { read(r.pkg,op)==r.before(op) }.getOrDefault(false)) r.changes.remove(op)
-            db.save(r)
+        for (op in ops) {
+            val had=r.changes.has(op)
+            runCatching { change(r,op,"ignore") }.onFailure {
+                if (runCatching { read(r.pkg,op)==r.before(op) }.getOrDefault(false)) r.changes.remove(op)
+                db.save(r)
+            }
+            // Remember what the rule itself took away, so switching the rule off gives it back.
+            if (!had && r.changes.has(op)) {
+                r.data.put("ruleOps",(ruleOps(r)+op).distinct().joinToString(","))
+                db.save(r)
+            }
         }
     }
+    private fun ruleOps(r:Record)=r.data.optString("ruleOps").split(',').filter { it.isNotEmpty() }
     private val hardened=ConcurrentHashMap.newKeySet<String>()
     private fun stop(r:Record,automatic:Boolean,verify:Boolean=true) {
         val a=guard(r,automatic)
@@ -82,6 +91,8 @@ class Recovery(val packages:Packages,val processes:Processes,val db:Journal) {
             r.data.put("previousRule",r.rule.mode)
             r.rule=Rule()
             db.log(r,"AUTO OFF","OK")
+            val mine=ruleOps(r).filter { r.changes.has(it) }
+            if(mine.isNotEmpty()) runCatching { rollback(r,mine) }.onFailure { db.log(r,"AUTO OFF",it.message.orEmpty()) }
         }
     }
     fun act(pkg:String,action:Action,grace:Int=15,cooldown:Int=30,minutes:Int=10,automatic:Boolean=false) {
@@ -112,7 +123,11 @@ class Recovery(val packages:Packages,val processes:Processes,val db:Journal) {
         try {
             when(action) {
                 Action.RESTORE -> rollback(r,oldFields.toList())
-                Action.LIMIT -> for (op in ops) change(r,op,"ignore")
+                Action.LIMIT -> {
+                    // Asked for by hand: it now outlives any automatic rule.
+                    r.data.remove("ruleOps")
+                    for (op in ops) change(r,op,"ignore")
+                }
                 Action.DISABLE -> {
                     change(r,"enabled","disable-user")
                     r.rule=Rule()
