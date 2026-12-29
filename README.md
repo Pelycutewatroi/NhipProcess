@@ -6,9 +6,18 @@ Task Manager quản lý ứng dụng của **user đang chạy Task Manager** b�
 
 1. Cài bản release có chữ ký. Cài Shizuku chính thức, khởi động bằng ADB hoặc gỡ lỗi không dây theo [hướng dẫn Shizuku](https://shizuku.rikka.app/guide/setup/).
 2. Mở Task Manager, chạm dòng kết nối để xin quyền. Kiểm tra dòng UID 2000. Xem các quyền shell, khả năng liệt kê FGS và chu kỳ quét trong Cài đặt. Nếu bị từ chối vĩnh viễn, xem danh sách ứng dụng đã ủy quyền bên Shizuku.
-3. Bắt đầu bằng ứng dụng thử **Task Manager Probe**. Trong Tiến trình tìm `vn.probe`, chạm hàng để xem PID và hành động. Nhấn giữ tên gói để sao chép. Chọn bộ lọc Native / chưa rõ để xem các tiến trình ngoài gói. Tại Chọn, đánh dấu từng gói rồi dùng Thao tác. Khi sắp theo RAM hoặc CPU, chọn lại cách xếp để cập nhật thứ tự.
-4. Trong Quy tắc, xem các gói bị khóa, khôi phục từng gói hoặc tất cả. Xuất bản sao trong Cài đặt sau mỗi đợt thay đổi. Tệp có danh sách ứng dụng, UID và thông tin định danh. Lưu ở nơi riêng tư.
+3. Trong **Tiến trình**, chạm một hàng để xem các PID và hành động. Nhấn giữ tên gói để sao chép. Dùng **Chọn** rồi **Thao tác** để xử lý nhiều gói.
+4. Chọn **Có quy tắc** để xem hoặc khôi phục các gói đã thay đổi, kể cả khi ứng dụng đã dừng. Xuất bản sao trong Cài đặt sau mỗi đợt thay đổi và lưu ở nơi riêng tư.
 5. Đọc [cách khôi phục](docs/RECOVERY.md) trước khi vô hiệu hóa. **Khôi phục trước khi gỡ Task Manager hay xóa dữ liệu của Task Manager.**
+
+## Danh sách tiến trình
+
+Mặc định chỉ hiện ứng dụng bên thứ ba có tiến trình nền hoặc dịch vụ tiền cảnh (FGS). Ứng dụng đang hiển thị trên màn hình, chỉ còn trong bộ nhớ đệm, không có PID hoặc thiếu dữ liệu để phân loại đều bị ẩn.
+
+- Kéo xuống ở đầu danh sách rồi thả để đọc lại dữ liệu, kể cả khi không có kết quả. Vòng tròn quay trong lúc đọc. Từ khóa, kiểu sắp xếp và bộ lọc được giữ nguyên. Sau mỗi thao tác thay đổi trạng thái, ứng dụng tự đọc lại ngay.
+- Chạm **Lọc** (hình phễu) để chọn loại ứng dụng, hoạt động, trạng thái bật hoặc buộc dừng, số tiến trình, UID, tiến trình cô lập, quy tắc, RSS và CPU. Chọn nhiều mục trong cùng nhóm để mở rộng kết quả. **Áp dụng** lưu lựa chọn. Dùng **Mặc định** rồi **Áp dụng** để trở về danh sách nền.
+- **Có PID** hiển thị cả ứng dụng có tiến trình chưa rõ trạng thái. **Tất cả** bao gồm cả gói chưa chạy, tiến trình native và gói đã gỡ còn quy tắc.
+- RSS cộng theo các PID đã đo được và có thể đếm trùng trang dùng chung. Dấu ≥ báo còn thiếu số đo của một số PID. Dấu — báo chưa có số đo.
 
 | Hành động | Tác dụng | Giới hạn |
 |---|---|---|
@@ -21,9 +30,9 @@ Tạm mở khóa chỉ áp dụng cho quy tắc tự dừng. Thời gian chờ m
 
 ## Quyền và phạm vi
 
-- Gói hệ thống, cả bản đã cập nhật, đều chỉ đọc. Không có công tắc bỏ qua bảo vệ. Shared UID, UID đặc quyền, trình quản lý, launcher, IME, quản trị viên, dịch vụ bảo mật và các gói có vai trò nhạy cảm bị chặn. Bảo vệ thận trọng có thể chặn cả ứng dụng không hoạt động.
-- Không giết PID riêng lẻ. Không có thao tác cho tất cả user. Các hàng có dấu # hoặc UID khác chỉ dùng để chẩn đoán. Nếu không đo được, giao diện dùng dấu — hoặc ?.
-- Khi đang phát nhạc, gọi điện hoặc phát hiện foreground service trên mục tiêu, Task Manager từ chối dừng. Nếu không xác minh được FGS, tự dừng bị ngưng. Các hoạt động đặc thù OEM có thể không được Android báo đầy đủ. Tránh chọn ứng dụng đang truyền dữ liệu hoặc điều hướng.
+- Task Manager cho phép chọn cả gói hệ thống, ứng dụng đang chạy dịch vụ và gói dùng chung UID. Hộp xác nhận cảnh báo rủi ro. Dừng hoặc vô hiệu hóa dịch vụ thiết yếu có thể làm gián đoạn cuộc gọi, mất kết nối Shizuku hoặc khiến máy mất ổn định. Không thử trên ứng dụng thiết yếu.
+- Chỉ thao tác với gói xác định được của người dùng hiện tại. Android hoặc ROM có thể từ chối lệnh. Các hàng không xác định được gói chỉ dùng để xem. Ứng dụng không giết PID riêng lẻ.
+- Tự dừng phụ thuộc dữ liệu tiến trình đáng tin cậy và giám sát đang chạy. Khi chỉ có dữ liệu ps, chọn **Có PID** để xem các tiến trình chưa phân loại.
 - Sau khi khởi động lại điện thoại, kiểm tra Shizuku rồi mở Task Manager. Nếu ColorOS thu hồi quyền, dừng dịch vụ hoặc hạn chế nền, theo dõi có thể gián đoạn. Kiểm tra quyền chạy nền và mục tối ưu pin cho cả hai ứng dụng. Đọc phần ColorOS trong hướng dẫn chính thức nếu Permission Monitoring giới hạn shell. Task Manager không tự sửa thiết lập này.
 - Xem [kiến trúc](docs/ARCHITECTURE.md), [Rish và khôi phục](docs/RECOVERY.md), [kiểm thử](docs/TESTS.md) và [benchmark](docs/BENCHMARK.md).
 
@@ -46,6 +55,14 @@ sha256sum Task-Manager.apk
 ```
 
 Không cài debug đè lên release vì hai chứng thư khác nhau. Không tải keystore, dữ liệu điện thoại, log thật hoặc tệp recovery lên repo công khai.
+
+## Task Manager 1.0.2
+
+[GitHub Actions](https://github.com/Pelycutewatroi/NhipProcess/actions/runs/50471333881) build từ [121aa0e](https://github.com/Pelycutewatroi/NhipProcess/commit/121aa0e11e18c61099e2d272c0c8884c0bebd941). Bản phát hành dùng lại tên gói và chứng thư của 1.0.1.
+
+- Tệp đã ký là `Task-Manager-1.0.2.apk`.
+- SHA-256 của APK đã ký là `4cd47ac3f584abb1400eb814596299a6338b8eeb106c26615201cf77a5f24942`.
+- Có 14 kiểm thử JVM đạt. Lint ghi nhận 0 lỗi và 48 cảnh báo.
 
 ## Task Manager 1.0.1
 

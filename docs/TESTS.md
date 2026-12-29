@@ -4,19 +4,19 @@
 
 Dùng workflow Android trên GitHub Actions, xem artifact reports, apk, api35-device và api35-release của **cùng commit**. DeviceTest và LoadTest kiểm tra ro.kernel.qemu trước khi dùng shell. scripts/device.sh chỉ dành cho emulator dùng một lần, không chạy script này trên máy thật. CI tạo 30 gói từ mã nguồn Probe cộng một gói có khai báo sharedUserId. Không sử dụng ứng dụng cá nhân làm mục tiêu.
 
-Các unit test trong CoreTest kiểm tra danh sách lệnh và package có ký tự gây injection, cờ phân loại, từ chối UID và gói bảo vệ, shared UID, isolated UID, nhiều tiến trình, tìm kiếm, bộ lọc, AppOps, xung đột journal, trường thay đổi một phần, cooldown, tạm mở khóa, trạng thái kết nối và PID reuse. Đây là kiểm tra logic trong JVM. Test serialize journal không tương đương sự cố mất điện thật.
+Các unit test trong CoreTest kiểm tra danh sách lệnh và package có ký tự gây injection, cờ phân loại, giới hạn trong user hiện tại, quyền chọn gói nhạy cảm, shared UID, isolated UID, nhiều tiến trình, tìm kiếm, bộ lọc, AppOps, xung đột journal, trường thay đổi một phần, cooldown, tạm mở khóa, trạng thái kết nối và PID reuse. Đây là kiểm tra logic trong JVM. Test serialize journal không tương đương sự cố mất điện thật.
 
-DeviceTest sử dụng API của Nhịp bên trong bản debug, không thêm endpoint kiểm thử vào release. Probe khởi động thêm tiến trình :remote khi mở, có nút tạo dịch vụ cô lập, foreground service 60 giây và job trễ. LoadTest điều khiển bằng instrumentation và đo từ ADB. Kiểm tra release dùng cùng APK chưa ký với bản bàn giao, ký tạm trên runner để xác minh khởi động và kết nối. Khóa ký phát hành chỉ tồn tại bên ngoài runner.
+DeviceTest sử dụng API của Task Manager bên trong bản debug, không thêm endpoint kiểm thử vào release. Probe khởi động thêm tiến trình :remote khi mở, có nút tạo dịch vụ cô lập, foreground service 60 giây và job trễ. LoadTest điều khiển bằng instrumentation và đo từ ADB. Kiểm tra release dùng cùng APK chưa ký với bản bàn giao, ký tạm trên runner để xác minh khởi động và kết nối. Khóa ký phát hành chỉ tồn tại bên ngoài runner.
 
 ## Quy trình kiểm tra riêng trên máy ColorOS
 
-Chỉ thử khi chủ thiết bị đồng ý cài, cho phép quyền và mở ứng dụng thử. Không dùng script emulator. Lệnh dưới đây dùng ADB trên máy tính đã được chủ thiết bị phê duyệt. Các lệnh thay đổi chỉ dùng cho chính hai ứng dụng Nhịp. Kiểm tra trước rằng package và chứng thư khớp, không có bản cài trùng. Không dùng uninstall để xử lý lỗi chữ ký nếu còn dữ liệu hoặc quy tắc.
+Chỉ thử khi chủ thiết bị đồng ý cài, cho phép quyền và mở ứng dụng thử. Không dùng script emulator. Lệnh dưới đây dùng ADB trên máy tính đã được chủ thiết bị phê duyệt. Các lệnh thay đổi chỉ dùng cho chính hai ứng dụng Task Manager. Kiểm tra trước rằng package và chứng thư khớp, không có bản cài trùng. Không dùng uninstall để xử lý lỗi chữ ký nếu còn dữ liệu hoặc quy tắc.
 
 ```sh
 adb shell am get-current-user
 adb shell pm path vn.nhip
 adb shell pm path vn.probe
-adb install Nhip-1.0.0.apk
+adb install Task-Manager-1.0.2.apk
 adb install probe-debug.apk
 adb shell am start -W -n vn.probe/.Probe
 adb shell ps -A -o PID,UID,RSS,NAME | grep vn.probe
@@ -25,14 +25,15 @@ adb shell cmd appops get --user 0 vn.probe RUN_IN_BACKGROUND
 adb shell cmd appops get --user 0 vn.probe RUN_ANY_IN_BACKGROUND
 ```
 
-Đổi user 0 nếu kết quả đầu tiên khác. Mở Nhịp và tự cấp quyền Shizuku. Ghi enabled, UID, phiên bản và hai mode ban đầu. Tìm theo tên gói, PID và UID, thử bộ lọc, chọn nhiều, nhấn giữ sao chép. Kiểm tra gói hệ thống chỉ đọc, không gửi lệnh thay đổi đến gói hệ thống.
+Đổi user 0 nếu kết quả đầu tiên khác. Mở Task Manager và tự cấp quyền Shizuku. Ghi enabled, UID, phiên bản và hai mode ban đầu. Tìm theo tên gói, PID và UID, thử bộ lọc, chọn nhiều, nhấn giữ sao chép. Bật lọc gói hệ thống, kiểm tra cảnh báo rồi hủy. Chỉ xác nhận thao tác với Probe.
 
 | Kịch bản trên Probe | Kết quả cần kiểm tra |
 |---|---|
-| Dừng một lần | FLAG_STOPPED, hết PID. Mở lại được |
+| Kéo xuống ở đầu danh sách | Vòng quay hiện khi đọc dữ liệu rồi biến mất. Giữ nguyên bộ lọc và từ khóa |
+| Dừng một lần | FLAG_STOPPED, hết PID. Probe biến mất ngay ở bộ lọc mặc định. Mở lại được |
 | Hạn chế nền rồi khôi phục | Hai op về đúng mode ban đầu |
 | Disable rồi khôi phục | Kiểm tra enabled ban đầu, kể cả 0 nghĩa là DEFAULT |
-| Mở foreground service | Từ chối dừng khi phát hiện FGS |
+| Mở foreground service | Nhìn thấy cảnh báo và vẫn có thể dừng Probe |
 | Tự dừng sau khi rời | Mở sử dụng được. Rời app, đợi grace cộng chu kỳ quét |
 | Strict, mở lại nhiều lần | Kiểm tra nhật ký, cooldown, backoff và cảnh báo |
 | Khôi phục sát lúc có callback | Không còn lệnh mới khi restore hoàn tất |

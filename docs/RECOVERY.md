@@ -4,7 +4,7 @@
 
 Mặc định dùng Shizuku API. Với Rish, xuất hai tệp từ ứng dụng Shizuku chính thức. Trong Cài đặt chọn Nhập cặp Rish, đánh dấu cả rish và rish_shizuku.dex. Task Manager kiểm tra chứng thư APK đã cài, phiên bản 13.x từ mã 1086 và đối chiếu từng byte với assets trong APK. Phiên bản phân phối có chứng thư khác hoặc script đã sửa sẽ bị từ chối. Không dùng DEX ngẫu nhiên trên mạng. Chỉ bản sao trong noBackupFilesDir được chạy, đặt chỉ đọc trước khi ghi nội dung. Tệp rish chỉ để đối chiếu. Lệnh khởi chạy được xây dựng sẵn và đặt RISH_APPLICATION_ID=vn.nhip.
 
-Kiểm tra id -u phải trả 2000. Nếu Android chặn app_process hoặc không có quyền, quay lại Binder. Rish cho phép xem ps, chẩn đoán, phục hồi và thực hiện thao tác khi có đủ thông tin an toàn. Rish đơn lẻ không có observer hoặc dữ liệu FGS có cấu trúc nên không theo dõi tự động và bị chặn với mục tiêu đang chạy chưa kiểm tra được FGS.
+Kiểm tra id -u phải trả 2000. Nếu Android chặn app_process hoặc không có quyền, quay lại Binder. Rish cho phép xem ps, chẩn đoán, phục hồi và thực hiện thao tác khi có đủ thông tin an toàn. Rish đơn lẻ không có observer hoặc dữ liệu FGS có cấu trúc nên không theo dõi tự động và không phân loại được ứng dụng nền. Chọn Có PID trong Lọc để xem các ứng dụng đang có tiến trình.
 
 ## Khi không mở được Task Manager
 
